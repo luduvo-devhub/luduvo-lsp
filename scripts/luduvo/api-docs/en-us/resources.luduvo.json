@@ -1,11 +1,8 @@
 {
   "formatVersion": 2,
-  "luduvoContentVersion": "16",
+  "luduvoContentVersion": "17",
   "resources": {
     "component": [
-      {
-        "name": "AcousticPerception"
-      },
       {
         "name": "Admin"
       },
@@ -22,19 +19,7 @@
         "name": "Ambient"
       },
       {
-        "name": "AmbientLight"
-      },
-      {
         "name": "Anchored"
-      },
-      {
-        "name": "AngVelocity"
-      },
-      {
-        "name": "Animator"
-      },
-      {
-        "name": "AssemblyMass"
       },
       {
         "name": "AtmosphereSky"
@@ -49,9 +34,6 @@
         "name": "AutoRotate"
       },
       {
-        "name": "Avatar"
-      },
-      {
         "name": "Background"
       },
       {
@@ -62,9 +44,6 @@
       },
       {
         "name": "Billboard"
-      },
-      {
-        "name": "BillboardGui"
       },
       {
         "name": "BillboardOnTop"
@@ -85,19 +64,7 @@
         "name": "CameraOrbit"
       },
       {
-        "name": "CameraPose"
-      },
-      {
-        "name": "CameraTarget"
-      },
-      {
-        "name": "CameraTransform"
-      },
-      {
         "name": "Character"
-      },
-      {
-        "name": "CharacterAbilities"
       },
       {
         "name": "CharacterAnimation"
@@ -107,9 +74,6 @@
       },
       {
         "name": "CharacterGravity"
-      },
-      {
-        "name": "CharacterMoveIntent"
       },
       {
         "name": "CharacterPhysics"
@@ -125,9 +89,6 @@
       },
       {
         "name": "CharacterTuning"
-      },
-      {
-        "name": "CharacterTuningOverride"
       },
       {
         "name": "ClickDetector"
@@ -178,9 +139,6 @@
         "name": "CoreSettingBind"
       },
       {
-        "name": "Data"
-      },
-      {
         "name": "Decal"
       },
       {
@@ -196,19 +154,10 @@
         "name": "Exposure"
       },
       {
-        "name": "FloorInfo"
-      },
-      {
         "name": "Fog"
       },
       {
-        "name": "Handles"
-      },
-      {
         "name": "Health"
-      },
-      {
-        "name": "HearingSense"
       },
       {
         "name": "HingeJoint"
@@ -218,21 +167,6 @@
       },
       {
         "name": "Identity"
-      },
-      {
-        "name": "InputAction"
-      },
-      {
-        "name": "InputActionDrive"
-      },
-      {
-        "name": "InputBinding"
-      },
-      {
-        "name": "InputBindingKeybind"
-      },
-      {
-        "name": "InputContext"
       },
       {
         "name": "Invulnerable"
@@ -259,13 +193,7 @@
         "name": "LimbAttachment"
       },
       {
-        "name": "LimbPose"
-      },
-      {
         "name": "LocalTransform"
-      },
-      {
-        "name": "LocalTransparency"
       },
       {
         "name": "Locked"
@@ -283,130 +211,13 @@
         "name": "Name"
       },
       {
-        "name": "NavigationSettings"
-      },
-      {
         "name": "NoContactFriction"
-      },
-      {
-        "name": "OrthographicLens"
-      },
-      {
-        "name": "OverheadStack"
       },
       {
         "name": "PanoramaSky"
       },
       {
-        "name": "ParticleAttractors"
-      },
-      {
-        "name": "ParticleAttractorSphere"
-      },
-      {
-        "name": "ParticleColliderPlane"
-      },
-      {
-        "name": "ParticleCollision"
-      },
-      {
-        "name": "ParticleColorRamp"
-      },
-      {
-        "name": "ParticleCurlNoise"
-      },
-      {
-        "name": "ParticleDepthCollision"
-      },
-      {
-        "name": "ParticleDrag"
-      },
-      {
-        "name": "ParticleEffect"
-      },
-      {
-        "name": "ParticleEmitter"
-      },
-      {
-        "name": "ParticleFlipbook"
-      },
-      {
-        "name": "ParticleGravity"
-      },
-      {
-        "name": "ParticleKillOnContact"
-      },
-      {
-        "name": "ParticleLight"
-      },
-      {
-        "name": "ParticleLit"
-      },
-      {
-        "name": "ParticleOnCollision"
-      },
-      {
-        "name": "ParticleOnDeath"
-      },
-      {
-        "name": "ParticleRibbon"
-      },
-      {
-        "name": "ParticleRotation"
-      },
-      {
-        "name": "ParticleShapeBox"
-      },
-      {
-        "name": "ParticleShapeCylinder"
-      },
-      {
-        "name": "ParticleShapeSphere"
-      },
-      {
-        "name": "ParticleSizeCurve"
-      },
-      {
-        "name": "ParticleSpawnBurst"
-      },
-      {
-        "name": "ParticleSpawnDistance"
-      },
-      {
-        "name": "ParticleSpawnOnce"
-      },
-      {
-        "name": "ParticleSpawnRate"
-      },
-      {
-        "name": "ParticleSprite"
-      },
-      {
-        "name": "ParticleStretch"
-      },
-      {
-        "name": "ParticleTrail"
-      },
-      {
-        "name": "ParticleVelocityCone"
-      },
-      {
-        "name": "ParticleVortex"
-      },
-      {
-        "name": "ParticleWind"
-      },
-      {
-        "name": "PartOperation"
-      },
-      {
-        "name": "PathFollower"
-      },
-      {
         "name": "PhysicalSurfaceOverride"
-      },
-      {
-        "name": "Physics"
       },
       {
         "name": "PlatformAvatarConfig"
@@ -416,9 +227,6 @@
       },
       {
         "name": "Player"
-      },
-      {
-        "name": "PoseWeight"
       },
       {
         "name": "Position"
@@ -436,22 +244,13 @@
         "name": "RenderDisabled"
       },
       {
-        "name": "RenderMask"
-      },
-      {
         "name": "RigidBody"
       },
       {
         "name": "RootMotion"
       },
       {
-        "name": "RootMotionDelta"
-      },
-      {
         "name": "RopeConstraint"
-      },
-      {
-        "name": "RopeJoint"
       },
       {
         "name": "Rotation"
@@ -467,12 +266,6 @@
       },
       {
         "name": "Seat"
-      },
-      {
-        "name": "SeatInput"
-      },
-      {
-        "name": "SensorEnvelope"
       },
       {
         "name": "SessionOwner"
@@ -493,9 +286,6 @@
         "name": "SoundAttenuation"
       },
       {
-        "name": "SoundAudible"
-      },
-      {
         "name": "SoundBus"
       },
       {
@@ -503,9 +293,6 @@
       },
       {
         "name": "SoundConfig"
-      },
-      {
-        "name": "SoundFailed"
       },
       {
         "name": "SoundLooped"
@@ -520,9 +307,6 @@
         "name": "SoundPolyphony"
       },
       {
-        "name": "SoundSystem"
-      },
-      {
         "name": "SpawnPoint"
       },
       {
@@ -532,22 +316,7 @@
         "name": "StableId"
       },
       {
-        "name": "SteerInput"
-      },
-      {
-        "name": "Streaming"
-      },
-      {
         "name": "StreamingConfig"
-      },
-      {
-        "name": "SubstepForce"
-      },
-      {
-        "name": "SubstepTorque"
-      },
-      {
-        "name": "SunDisk"
       },
       {
         "name": "SurfaceAppearance"
@@ -556,16 +325,7 @@
         "name": "SurfaceMaterial"
       },
       {
-        "name": "SurfaceOverride"
-      },
-      {
-        "name": "SurfaceView"
-      },
-      {
         "name": "SuspensionConfig"
-      },
-      {
-        "name": "SuspensionState"
       },
       {
         "name": "SwingTwistJoint"
@@ -595,9 +355,6 @@
         "name": "TirePatchConfig"
       },
       {
-        "name": "TirePatchState"
-      },
-      {
         "name": "Transient"
       },
       {
@@ -605,9 +362,6 @@
       },
       {
         "name": "Trigger"
-      },
-      {
-        "name": "TurnRequest"
       },
       {
         "name": "UIArrowButton"
@@ -646,19 +400,10 @@
         "name": "UICorner"
       },
       {
-        "name": "UICornerRadii"
-      },
-      {
-        "name": "UICursor"
-      },
-      {
         "name": "UIDialog"
       },
       {
         "name": "UIDisabled"
-      },
-      {
-        "name": "UIDock"
       },
       {
         "name": "UIDropdown"
@@ -697,16 +442,10 @@
         "name": "UIGridLayout"
       },
       {
-        "name": "UIGroupTransparency"
-      },
-      {
         "name": "UIHeaderCell"
       },
       {
         "name": "UIHidden"
-      },
-      {
-        "name": "UIHitSlop"
       },
       {
         "name": "UIIcon"
@@ -715,13 +454,7 @@
         "name": "UIImage"
       },
       {
-        "name": "UIImageScale"
-      },
-      {
         "name": "UIImageStates"
-      },
-      {
-        "name": "UIInsetSource"
       },
       {
         "name": "UIItemList"
@@ -734,9 +467,6 @@
       },
       {
         "name": "UIJoystickState"
-      },
-      {
-        "name": "UILineHeight"
       },
       {
         "name": "UILinkButton"
@@ -766,9 +496,6 @@
         "name": "UIMultiSelect"
       },
       {
-        "name": "UINotch"
-      },
-      {
         "name": "UINumberField"
       },
       {
@@ -776,9 +503,6 @@
       },
       {
         "name": "UIOrder"
-      },
-      {
-        "name": "UIPlaceholderColor"
       },
       {
         "name": "UIPlot"
@@ -820,13 +544,7 @@
         "name": "UIRoot"
       },
       {
-        "name": "UIScreenInsets"
-      },
-      {
         "name": "UIScrollBar"
-      },
-      {
-        "name": "UIScrollBarThickness"
       },
       {
         "name": "UIScrollBarValue"
@@ -886,9 +604,6 @@
         "name": "UITabs"
       },
       {
-        "name": "UITail"
-      },
-      {
         "name": "UITextInput"
       },
       {
@@ -916,12 +631,6 @@
         "name": "UIToggleOn"
       },
       {
-        "name": "UIToggleTarget"
-      },
-      {
-        "name": "UITransform"
-      },
-      {
         "name": "UITreeFolded"
       },
       {
@@ -932,9 +641,6 @@
       },
       {
         "name": "UIVectorValue"
-      },
-      {
-        "name": "UIViewport"
       },
       {
         "name": "UIWindow"
@@ -952,22 +658,10 @@
         "name": "ViewSource"
       },
       {
-        "name": "VisionCone"
-      },
-      {
-        "name": "VisionPerception"
-      },
-      {
         "name": "Weld"
       },
       {
         "name": "WeldBreak"
-      },
-      {
-        "name": "WheelJoint"
-      },
-      {
-        "name": "World"
       },
       {
         "name": "WorldConfig"
