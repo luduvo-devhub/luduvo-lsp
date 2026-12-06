@@ -9,6 +9,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from dumpLuduvoDeclarationDocs import merge_surfaces, parse_declarations
+from dumpLuduvoDocs import build_documentation
 
 
 SOURCE = """
@@ -33,6 +34,28 @@ end
 
 
 class DeclarationParserTests(unittest.TestCase):
+    def test_preserves_level_58_intersections_aliases_and_write_accessors(self):
+        records = parse_declarations(
+            'declare extern type WorldType with end\n'
+            'export type BodyMotion = "Dynamic" | "Static"\n'
+            'declare World: WorldType & {\n'
+            '    -- The active sun\n'
+            '    read Sun: Sun,\n'
+            '    write Sun: SunInit,\n'
+            '    read Find: ((path: string) -> Entity?)\n'
+            '        & ((id: number) -> Entity?),\n'
+            '}\n',
+            "server",
+        )
+        self.assertEqual('"Dynamic" | "Static"', next(row["type"] for row in records if row["name"] == "BodyMotion"))
+        sun = [row for row in records if row["name"] == "Sun"]
+        self.assertEqual([("World", "read", "Sun"), ("World", "write", "SunInit")],
+                         [(row["owner"], row["accessor"], row["type"]) for row in sun])
+        self.assertFalse(sun[0]["read_only"])
+        find = next(row for row in records if row["name"] == "Find")
+        self.assertIn("((id: number) -> Entity?)", find["type"])
+        self.assertEqual({"documentation": "The active sun"}, build_documentation(records)["@luduvo/server/global/World.Sun"])
+
     def test_separates_prose_from_scope_directive(self):
         records = parse_declarations(SOURCE, "server")
         explode = next(record for record in records if record["name"] == "Explode")

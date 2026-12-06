@@ -146,6 +146,12 @@ declare extern type Instance with
     read Tool: ToolComponent
     SomethingElse: string
 end
+declare extern type ComponentNamespace with
+    read Anchored: ComponentHandle
+    read Body: DataComponentHandle
+    read Box: BoxComponent
+    read Ignored: string
+end
 """,
                 encoding="utf-8",
             )
@@ -155,7 +161,7 @@ end
             )
 
         self.assertEqual(
-            ["CameraLens", "Position", "Tool", "ToolState"], names
+            ["Anchored", "Body", "Box", "CameraLens", "Position", "Tool", "ToolState"], names
         )
 
     def test_catalog_uses_singular_kind_ids(self):

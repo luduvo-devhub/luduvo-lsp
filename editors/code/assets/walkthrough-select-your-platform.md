@@ -1,25 +1,17 @@
 # Platform
 
-Your platform determines the standard global type definitions available in your environment, as well as how files are resolved.
+Choose the platform through `luduvo-lsp.platform.type`.
 
-You can change this at any time by configuring `luau-lsp.platform.type`
+## Luduvo (default)
+
+Loads Luduvo's client and server declarations and documentation. Enable project context to add project-aware suggestions for scripts and instances.
+
+Luduvo scripts use string paths with `require`, such as `require("../library")`.
 
 ## Standard
 
-This mode will only load the built-in Luau globals into the type checker. You can extend this further with your own global type definitions.
+Loads Luau's built-in globals. Additional declaration files can describe your own APIs. Module paths follow Luau's require-by-string semantics.
 
-For requiring files, this follow Luau's [require-by-string semantics](https://rfcs.luau.org/new-require-by-string-semantics.html)
+## Roblox
 
-```lua
-local library = require("../library")
-```
-
-## Roblox (default)
-
-The Roblox platform injects all of Roblox's global types into your environment.
-
-This adds support for instance-based requires. A sourcemap is used to map from file-system paths to Roblox DataModel paths
-
-```lua
-local library = require(game.ReplicatedStorage.Library)
-```
+Loads Roblox declarations and supports instance-based requires. Sourcemaps map filesystem paths to the Roblox DataModel.

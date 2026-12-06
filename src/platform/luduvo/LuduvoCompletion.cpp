@@ -180,6 +180,7 @@ void LuduvoPlatform::handleCompletion(const TextDocument& textDocument, const Lu
     const auto replacementRange = luduvo::resourceCompletionRange(textDocument, *call, argumentIndex, position);
     if (!replacementRange)
         return;
+    const std::string filterPrefix = luduvo::resourceCompletionFilterPrefix(textDocument, *replacementRange);
 
     std::unordered_set<std::string> existingLabels;
     existingLabels.reserve(items.size());
@@ -202,7 +203,7 @@ void LuduvoPlatform::handleCompletion(const TextDocument& textDocument, const Lu
         item.kind = lsp::CompletionItemKind::Constant;
         item.detail = resource.builtIn ? "Luduvo " + resourceGroup->kind + " (built-in)" : resourceGroup->kind;
         luduvo::hover::applyResourceCompletionDocumentation(configuration.hover, item, resourceGroup->kind, resource);
-        item.filterText = name;
+        item.filterText = filterPrefix + name;
         item.textEdit = lsp::TextEdit{*replacementRange, "\"" + Luau::escape(name) + "\""};
         items.push_back(std::move(item));
     }

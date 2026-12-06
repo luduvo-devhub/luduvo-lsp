@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "dumpLuduvoApi.py"
@@ -50,6 +51,20 @@ REFERENCE_URL = "https://example.com/docs/reference/"
 
 
 class ApiDumpTests(unittest.TestCase):
+    def test_archive_adds_matching_mcp_fragments(self):
+        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            from dumpLuduvoDocs import enrich_from_mcp
+
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "apidocs.zip"
+            with ZipFile(archive, "w") as docs:
+                docs.writestr("apidocs/services/World/Queries.md", "## Query\nBuilds a cached query.\n")
+                docs.writestr("apidocs/pages/Query.md", "# World\n\n## Query\nAn unrelated guide.\n")
+            records = [{"owner": "World", "name": "Query", "documentation": ""}]
+            self.assertEqual(1, enrich_from_mcp(records, archive))
+        self.assertEqual("Builds a cached query.", records[0]["documentation"])
+        self.assertEqual("apidocs/services/World/Queries.md", records[0]["mcp_resource"])
+
     def test_adds_constructor_names_without_overwriting_object_pages(self):
         with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
             from dumpLuduvoDocs import object_resources

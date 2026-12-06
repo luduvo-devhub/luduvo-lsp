@@ -117,7 +117,7 @@
       },
       {
         "command": "luduvo-lsp.openWalkthrough",
-        "title": "Luau: Open Walkthrough"
+        "title": "Luduvo: Open Walkthrough"
       },
       {
         "command": "luduvo-lsp.computeBytecode",
@@ -1833,8 +1833,8 @@
     "walkthroughs": [
       {
         "id": "getting-started",
-        "title": "Getting Started with Luau",
-        "description": "An initial setup guide for the Luau Language Server",
+        "title": "Getting Started with Luduvo",
+        "description": "Set up Luduvo types, project context, diagnostics, and logs.",
         "steps": [
           {
             "id": "platform",
@@ -1845,9 +1845,48 @@
             }
           },
           {
+            "id": "project-context",
+            "title": "Enable Project Context",
+            "description": "Enable project context for shared event-table schemas, handles, hierarchy, tags, and attribute suggestions. Context is experimental and starts disabled.\n[Configure Project Context](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.context%22)",
+            "media": {
+              "markdown": "assets/walkthrough-project-context.md"
+            },
+            "when": "config.luduvo-lsp.platform.type == 'luduvo'"
+          },
+          {
+            "id": "track-project",
+            "title": "Track Your Luduvo Project",
+            "description": "Add the folder containing project.json and world.ldv. Save in Studio before capturing context so the snapshot includes your latest edits.\n[Add Project to Context](command:luduvo-lsp.addProjectContext)\n[Show Context Status](command:luduvo-lsp.projectContextStatus)",
+            "media": {
+              "markdown": "assets/walkthrough-project-context.md"
+            },
+            "when": "config.luduvo-lsp.platform.type == 'luduvo' && config.luduvo-lsp.platform.luduvo.context.enabled",
+            "completionEvents": [
+              "onCommand:luduvo-lsp.addProjectContext"
+            ]
+          },
+          {
+            "id": "luduvo-settings",
+            "title": "Choose Diagnostics and Tooltip Content",
+            "description": "Review Luduvo diagnostics, resource suggestions, tooltip sections, and optional notifications.\n[Configure Diagnostics](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.diagnostics%22)\n[Configure Tooltips](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.hover%22)\n[Configure Resources](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.resources%22)\n[Configure Notifications](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.notifications%22)",
+            "media": {
+              "markdown": "assets/walkthrough-luduvo-settings.md"
+            },
+            "when": "config.luduvo-lsp.platform.type == 'luduvo'"
+          },
+          {
+            "id": "reporting",
+            "title": "Find Logs and Enable Debugging",
+            "description": "Open the Output panel and select Luduvo Language Server. Reporting settings control log verbosity and optional context debug information in tooltips.\n[Open Output](command:workbench.action.output.toggleOutput)\n[Configure Reporting](command:workbench.action.openSettings?%22luduvo-lsp.reporting%22)",
+            "media": {
+              "markdown": "assets/walkthrough-reporting.md"
+            },
+            "when": "config.luduvo-lsp.platform.type == 'luduvo'"
+          },
+          {
             "id": "definitions",
-            "title": "Register Custom Definitions",
-            "description": "If you work in an environment with custom global definitions, you can register these types to support type-checking and autocomplete\n[Configure Type Definitions](command:workbench.action.openSettings?%22luduvo-lsp.types%22)",
+            "title": "Add Optional Custom Definitions",
+            "description": "Luduvo's built-in types load automatically. Register additional declaration files if your project uses custom globals or libraries.\n[Configure Type Definitions](command:workbench.action.openSettings?%22luduvo-lsp.types%22)",
             "media": {
               "markdown": "assets/empty.md"
             },

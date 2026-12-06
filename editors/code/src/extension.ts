@@ -898,7 +898,7 @@ const startLanguageServer = async (context: vscode.ExtensionContext) => {
 
   client = new LanguageClient(
     "luau",
-    "Luau Language Server",
+    "Luduvo Language Server",
     serverOptions,
     clientOptions,
   );

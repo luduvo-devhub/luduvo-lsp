@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The VSCode walkthrough covers project context, refresh options, diagnostics, resource suggestions, tooltip settings, and logging.
+
+### Changed
+
+- Rich hover and completion titles use smaller Markdown headings for readability in VSCode.
+- The VSCode Output channel is named `Luduvo Language Server`.
+
+### Fixed
+
+- Selecting a named overload of `Instance:AddComponent` preserves resource hints without reporting a missing variadic parameter.
+- Prefab spawn suggestions target the current API's `prefab` parameter, fixing missing completions and a configuration warning.
+
 ## [1.71.3L-alpha] - 2026-11-25
 
 ### Added

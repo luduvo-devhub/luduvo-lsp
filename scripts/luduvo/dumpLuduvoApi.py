@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -23,7 +22,7 @@ from dumpLuduvoTypes import (
 )
 from dumpLuduvoResources import OUTPUT as RESOURCES_OUTPUT, ResourceCatalogError, generate_from_content_root, generate_from_manifest, write_catalog
 from dumpLuduvoDeclarationDocs import merge_surfaces, parse_declarations
-from dumpLuduvoDocs import WebsiteIndexError, enrich_from_website, object_resources
+from dumpLuduvoDocs import WebsiteIndexError, build_documentation, enrich_from_mcp, enrich_from_website, object_resources
 
 REFERENCE_URL = "https://docs.luduvo.com/reference/"
 ROOT = Path(__file__).resolve().parent
@@ -148,21 +147,16 @@ def parse_arguments() -> argparse.Namespace:
         help="skip website documentation and keep declaration comments",
     )
     parser.add_argument(
+        "--mcp-docs",
+        type=Path,
+        help="ZIP containing Studio's embedded apidocs/ reference files",
+    )
+    parser.add_argument(
         "--generate",
         action="store_true",
         help="run the Luduvo type and documentation generators after updating the snapshots",
     )
     return parser.parse_args()
-
-
-def run_documentation_generator() -> None:
-    script = "dumpLuduvoDocs.py"
-    try:
-        subprocess.run([sys.executable, str(ROOT / script)], check=True)
-    except subprocess.CalledProcessError as error:
-        raise CatalogError(
-            f"{script} failed with exit code {error.returncode}"
-        ) from error
 
 
 def main() -> int:
@@ -211,6 +205,9 @@ def main() -> int:
         if not arguments.no_docs:
             source_name, source = load_source(arguments.source, arguments.reference_url)
             enrich_from_website(api, source, arguments.reference_url)
+        if arguments.mcp_docs:
+            matches = enrich_from_mcp(api, arguments.mcp_docs)
+            print(f"Matched {matches} declarations to Studio MCP documentation")
         write_json(output_dir / "api-docs" / "en-us" / "luduvo-api.json", api)
         if arguments.generate:
             objects = object_resources(source, arguments.reference_url, fetch_text) if source_name else None
@@ -223,7 +220,7 @@ def main() -> int:
             if objects:
                 resources["resources"]["object"] = objects
                 write_catalog(RESOURCES_OUTPUT, resources)
-            run_documentation_generator()
+            write_json(output_dir / "api-docs" / "en-us" / "documentation.luduvo.json", build_documentation(api))
     except (CatalogError, DefinitionsError, ResourceCatalogError, WebsiteIndexError, OSError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

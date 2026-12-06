@@ -68,7 +68,9 @@ Out of said 6809 entries, there are docs for about 912 of them.
 
 Luduvo also refers to different global types depending on the script's scope (client or server). Files ending in `.client.lua` or `.client.luau` receive client globals, and files ending in `.server.lua` or `.server.luau` receive server globals. Right now the default script side is set to `server` when parsing files that don't have a special suffix, but you can override this behavior in your config.
 
-All of these entries are sourced from `luduvo-api.json`, which itself is a dump of all the references served by both Luduvo Studio editor's declaration file and the [API reference page](https://docs.luduvo.com/reference) done by `dumpLuduvoApi.py`. Once `luduvo-api.json` is created, `dumpLuduvoDocs.py` and `dumpLuduvoTypes.py` turns it into definition/documentation files usable by a LSP.
+`dumpLuduvoApi.py` builds `luduvo-api.json` from Studio's declarations and adds prose from the API reference. Use `--mcp-docs <archive.zip>` to add descriptions and examples from an export of Studio's embedded `apidocs/` files. The generator also writes the LSP hover documentation and copies the installed client and server declarations. [Luduvo API reference](https://docs.luduvo.com/reference/)
+
+Luduvo 58 ships compatibility declarations under `defs/` and strict API-level-58 declarations under `defs58/`. The bundled LSP snapshots follow `defs/`. Use `--server-definitions`, `--client-definitions` and `--output-dir` to produce a separate strict API catalog.
 
 At runtime though, Luduvo LSP will opt to instead use either the files that you tell it to in your config, or the files housed in Luduvo's data directory if no override is given before resorting to the dumps made by `dumpLuduvoApi.py`. If you don't tell it where your Luduvo install is, it'll default to using your OS's default data directory (`%APPDATA%\Luduvo\Client` on Windows, `~/Library/Application Support/Luduvo/Client` on macOS, and `$XDG_DATA_HOME/Luduvo/Client` (or `~/.local/share/Luduvo/Client`) on Linux)
 
@@ -771,7 +773,9 @@ Runtime reporting still requires the user to enable `luduvo-lsp.server.crashRepo
 
 ### Logs
 
-Functionally, Luduvo logs work the same as logs from any other LSP (outside of the helper, which writes its logs to stderr because stdout is already being use to spit out outputs). However, you can configure how verbose the logs are and what the logs talk about in `luau-lsp.reporting` in your config:
+In VSCode, open **View > Output** (`Ctrl+Shift+U`) and select **Luduvo Language Server** from the channel dropdown. To enable detailed operational logs, set `luduvo-lsp.reporting.default` to `{ "logs": "Verbose", "ui": true }` in VSCode settings. The `ui` option also enables context debug information in tooltips.
+
+Functionally, Luduvo logs work the same as logs from any other LSP (outside of the helper, which writes its logs to stderr because stdout is already being use to spit out outputs). However, you can configure how verbose the logs are and what the logs talk about in `luduvo-lsp.reporting` in your config:
 
 ```json
 "reporting": {

@@ -87,7 +87,7 @@ TEST_CASE("luduvo_rich_hover_renderer_formats_analyzed_input_without_a_workspace
     model.documentation = "The entity world";
     model.typeDefinition = "declare game: { World: {} }";
 
-    CHECK_EQ(luduvo::hover::renderRichHover(config, model), "# game.World\n\n"
+    CHECK_EQ(luduvo::hover::renderRichHover(config, model), "### game.World\n\n"
                                                             "`read-only`\n\n___\n\n"
                                                             "The entity world\n\n___\n\n"
                                                             "```luau\n"
@@ -109,7 +109,7 @@ TEST_CASE("luduvo_rich_hover_sections_are_optional_and_ordered")
     model.example = "print(sky.NightSky)";
     config.sections = {"divider", "example", "title", "tags", "divider", "deprecation", "notes", "default", "divider", "default", "divider"};
     const std::string expected = codeBlock("luau", model.example) +
-                                 "\n\n# NightSky\n\n`deprecated`\n\n___\n\n**Deprecated** Use Panorama."
+                                 "\n\n### NightSky\n\n`deprecated`\n\n___\n\n**Deprecated** Use Panorama."
                                  "\n\n**Notes**\n- Writes have no effect.\n\n> Default: `0`\n\n___\n\n> Default: `0`";
     CHECK_EQ(luduvo::hover::renderRichHover(config, model), expected);
     config.sections.clear();
@@ -249,7 +249,7 @@ TEST_CASE("luduvo_rich_hover_does_not_inherit_uncheckable_named_members")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# [game.World ](https://docs.luduvo.com/reference/World)↗\n\n"
+    CHECK_EQ(result->contents.value, "### [game.World ](https://docs.luduvo.com/reference/World)↗\n\n"
                                      "`read-only`\n\n___\n\n"
                                      "The entity world\n\n___\n\n" +
                                          codeBlock("luau", "World: {\n    Camera: any\n}"));
@@ -277,7 +277,7 @@ TEST_CASE("luduvo_rich_hover_preserves_direct_member_identity_for_uncheckable_lo
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# [Camera ](https://docs.luduvo.com/reference/Camera)↗\n\n"
+    CHECK_EQ(result->contents.value, "### [Camera ](https://docs.luduvo.com/reference/Camera)↗\n\n"
                                      "`uncheckable`\n\n___\n\n"
                                      "The active camera\n\n___\n\n" +
                                          codeBlock("luau", "local camera: any"));
@@ -303,7 +303,7 @@ TEST_CASE("luduvo_rich_hover_uses_the_named_type_for_optional_locals")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK(result->contents.value.find("# [RaycastResult ](https://docs.luduvo.com/reference/RaycastResult)↗") == 0);
+    CHECK(result->contents.value.find("### [RaycastResult ](https://docs.luduvo.com/reference/RaycastResult)↗") == 0);
     CHECK(result->contents.value.find("RaycastResult?\n\ndeclare extern type RaycastResult") != std::string::npos);
     CHECK(result->contents.value.find("Position: vector") != std::string::npos);
 }
@@ -496,7 +496,7 @@ TEST_CASE("luduvo_rich_hover_expands_named_extern_types_in_the_type_block")
     REQUIRE(result);
     CHECK(result->contents.value.find("Pending: boolean") != std::string::npos);
     CHECK(result->contents.value.find("Cancel: (self: HoverTestContentRequest) -> ()") != std::string::npos);
-    CHECK(result->contents.value.find("# HoverTestContentRequest") == 0);
+    CHECK(result->contents.value.find("### HoverTestContentRequest") == 0);
 }
 
 TEST_CASE("luduvo_rich_hover_uses_only_the_type_block_for_unadorned_local_values")
@@ -543,7 +543,7 @@ local newFunc = test
     CHECK(declarationHover.find("uncheckable arguments") == std::string::npos);
     const std::string newFuncHover = hover({5, 8});
     CHECK(newFuncHover.find("uncheckable arguments") == std::string::npos);
-    CHECK(newFuncHover.find("# newFunc") == std::string::npos);
+    CHECK(newFuncHover.find("### newFunc") == std::string::npos);
     CHECK(newFuncHover.find("\n___\n") == std::string::npos);
     CHECK(newFuncHover.find("```luau\n") == 0);
     CHECK(hover({5, 17}).find("uncheckable arguments") == std::string::npos);
@@ -566,7 +566,7 @@ TEST_CASE("luduvo_rich_hover_uses_declaration_comments_when_website_docs_are_mis
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# fallbackValue\n\n___\n\n"
+    CHECK_EQ(result->contents.value, "### fallbackValue\n\n___\n\n"
                                      "A value documented by the declaration file.\n\n___\n\n" +
                                          codeBlock("luau", "declare fallbackValue: {  }"));
 }
@@ -586,7 +586,7 @@ TEST_CASE("luduvo_rich_hover_truncates_titles")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# extremelyLongGlobal...\n\n___\n\n" + codeBlock("luau", "declare extremelyLongGlobalName: number"));
+    CHECK_EQ(result->contents.value, "### extremelyLongGlobal...\n\n___\n\n" + codeBlock("luau", "declare extremelyLongGlobalName: number"));
 }
 
 TEST_CASE("luduvo_rich_hover_truncates_type_definitions_independently")
@@ -609,7 +609,7 @@ TEST_CASE("luduvo_rich_hover_truncates_type_definitions_independently")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# shape\n\n___\n\n" + codeBlock("luau", "declare shape: {\n    -- ...\n}"));
+    CHECK_EQ(result->contents.value, "### shape\n\n___\n\n" + codeBlock("luau", "declare shape: {\n    -- ...\n}"));
 }
 
 TEST_CASE("luduvo_rich_hover_keeps_short_union_titles_and_aggregates_their_side")
@@ -630,7 +630,7 @@ TEST_CASE("luduvo_rich_hover_keeps_short_union_titles_and_aggregates_their_side"
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
     CHECK_EQ(
-        result->contents.value, "# Camera | RaycastResult\n\n___\n\n" + codeBlock("luau", "local result: Camera | RaycastResult"));
+        result->contents.value, "### Camera | RaycastResult\n\n___\n\n" + codeBlock("luau", "local result: Camera | RaycastResult"));
 }
 
 TEST_CASE("luduvo_rich_hover_summarizes_long_union_titles")
@@ -652,7 +652,7 @@ TEST_CASE("luduvo_rich_hover_summarizes_long_union_titles")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# Camera +2 union members\n\n___\n\n" +
+    CHECK_EQ(result->contents.value, "### Camera +2 union members\n\n___\n\n" +
                                          codeBlock("luau", "local result: Camera | ExtremelyVerbosePhysicsQueryResponse | RaycastResult"));
 }
 
@@ -677,7 +677,7 @@ TEST_CASE("luduvo_rich_hover_tags_deprecated_members")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK(result->contents.value.find("# Api.Secret\n\n`deprecated`") == 0);
+    CHECK(result->contents.value.find("### Api.Secret\n\n`deprecated`") == 0);
 }
 
 TEST_CASE("luduvo_rich_hover_tags_write_only_members")
@@ -694,7 +694,7 @@ TEST_CASE("luduvo_rich_hover_tags_write_only_members")
 
     auto result = fixture.workspace.hover(params, nullptr);
     REQUIRE(result);
-    CHECK_EQ(result->contents.value, "# api.Secret\n\n"
+    CHECK_EQ(result->contents.value, "### api.Secret\n\n"
                                      "`write-only` · `uncheckable`\n\n___\n\n" +
                                          codeBlock("luau", "Secret: any"));
 }
@@ -748,6 +748,33 @@ TEST_CASE("luduvo_rich_hover_distinguishes_uncheckable_fields_from_unresolved_ty
     CHECK(unresolvedHover.find("`unresolved`") != std::string::npos);
 }
 
+TEST_CASE("luduvo_hover_keeps_variadic_bindings_on_selected_named_overloads")
+{
+    const std::string definitions = R"(
+        declare extern type CameraLensComponent with
+            fovY: number
+        end
+        declare extern type Instance with
+            function AddComponent(self, name: "CameraLens"): CameraLensComponent
+            function AddComponent(self, ...: string): Instance
+        end
+        declare instance: Instance
+    )";
+    LuduvoFixture fixture("luduvo_selected_variadic_binding", {}, definitions, definitions);
+    const auto uri = fixture.newDocument("overload.server.luau", "local lens = instance:AddComponent(\"CameraLens\")");
+    lsp::HoverParams params;
+    params.textDocument = lsp::TextDocumentIdentifier{uri};
+    params.position = {0, 26};
+    const auto result = fixture.workspace.hover(params, nullptr);
+    REQUIRE(result);
+    CHECK(result->contents.value.find("### ") == 0);
+    CHECK(result->contents.value.find("resource-constrained") != std::string::npos);
+    CHECK(result->contents.value.find("expects Luduvo component names") != std::string::npos);
+    for (const auto& request : fixture.client.requestQueue)
+        if (request.first == "window/showMessageRequest" && request.second)
+            CHECK(request.second->at("message").get<std::string>().find("was not found") == std::string::npos);
+}
+
 TEST_CASE("luduvo_rich_hover_marks_runtime_constrained_resource_arguments")
 {
     const std::string definitions = R"(
@@ -760,7 +787,7 @@ TEST_CASE("luduvo_rich_hover_marks_runtime_constrained_resource_arguments")
         declare instance: Instance
         declare game: {
             Prefabs: {
-                Spawn: (name: string) -> Instance?,
+                Spawn: (prefab: string) -> Instance?,
                 Echo: (text: string) -> string,
             },
         }
@@ -794,7 +821,7 @@ TEST_CASE("luduvo_rich_hover_marks_runtime_constrained_resource_arguments")
     CHECK(add.find("`name: string` expects Luduvo component names.") != std::string::npos);
     const std::string spawn = hover("local spawn = game.Prefabs.Spawn", {0, 28});
     CHECK(spawn.find("`resource-constrained`") != std::string::npos);
-    CHECK(spawn.find("`name: string` expects a Luduvo prefab name.") != std::string::npos);
+    CHECK(spawn.find("`prefab: string` expects a Luduvo prefab name.") != std::string::npos);
     const std::string custom = hover("local spawnCustom = MyLibrary.Spawn", {0, 31});
     CHECK(custom.find("`resource-constrained`") != std::string::npos);
     CHECK(custom.find("`asset: string` expects a Luduvo prefab name.") != std::string::npos);
@@ -1050,13 +1077,13 @@ end
     const std::string message = hover({1, 20});
     CHECK(message.find("Server Version") == std::string::npos);
     CHECK(message.find("read-only") == std::string::npos);
-    CHECK(message.find("# ") == std::string::npos);
+    CHECK(message.find("### ") == std::string::npos);
 
     const std::string child = hover({2, 10});
     CHECK(child.find("declare extern type Instance") != std::string::npos);
 
     const std::string generic = hover({3, 10});
-    CHECK(generic.find("# ") == std::string::npos);
+    CHECK(generic.find("### ") == std::string::npos);
 
     const std::string focused = hover({4, 10});
     CHECK(focused.find("Anchored") == std::string::npos);
@@ -1113,15 +1140,15 @@ end
     };
 
     const std::string sub = hover({2, 18});
-    CHECK(sub.find("# ") == std::string::npos);
+    CHECK(sub.find("### ") == std::string::npos);
     CHECK(sub.find("@checked") == std::string::npos);
     CHECK_MESSAGE(sub.find("(self: string, _: number, _: number?): string") != std::string::npos, sub);
 
     const std::string insert = hover({5, 8});
-    CHECK(insert.find("# ") == std::string::npos);
+    CHECK(insert.find("### ") == std::string::npos);
 
     const std::string missing = hover({8, 17});
-    CHECK(missing.find("# ") == std::string::npos);
+    CHECK(missing.find("### ") == std::string::npos);
     CHECK(missing.find("```luau\n") == 0);
 }
 

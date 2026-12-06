@@ -42,4 +42,5 @@ std::vector<CallableTarget> resolveCallableTarget(Luau::TypeId callableType, con
 size_t activeArgument(const Luau::AstExprCall& call, const Luau::Position& position);
 std::optional<lsp::Range> resourceCompletionRange(
     const TextDocument& document, const Luau::AstExprCall& call, size_t argumentIndex, const Luau::Position& position);
+std::string resourceCompletionFilterPrefix(const TextDocument& document, const lsp::Range& replacementRange);
 } // namespace luduvo

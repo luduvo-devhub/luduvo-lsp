@@ -233,7 +233,7 @@ std::string renderRichHover(const ClientLuduvoHoverConfiguration& config, const 
         if (section == "divider")
             dividerPending = !result.empty();
         else if (section == "title" && showTitle)
-            append(linked ? "# [" + title + " ](" + *model.learnMoreLink + ")↗" : "# " + title);
+            append(linked ? "### [" + title + " ](" + *model.learnMoreLink + ")↗" : "### " + title);
         else if (section == "tags")
         {
             std::string tags;

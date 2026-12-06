@@ -631,8 +631,9 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                 item.detail = detail + " [stale]";
         }
     };
-    const auto addNames = [&](const std::vector<std::string>& names, const Luau::Location& location, const std::string& detail)
+    const auto addNames = [&](const std::vector<std::string>& names, const lsp::Range& range, const std::string& detail)
     {
+        const std::string filterPrefix = resourceCompletionFilterPrefix(document, range);
         for (const auto& name : names)
         {
             const auto configured = staticResources.find(name);
@@ -688,7 +689,8 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             item.detail = detail;
             markStale(item, name);
             const bool builtin = markBuiltin(item);
-            item.textEdit = lsp::TextEdit{document.convertLocation(location), quoteSchemaString(name)};
+            item.filterText = filterPrefix + name;
+            item.textEdit = lsp::TextEdit{range, quoteSchemaString(name)};
             LuduvoResourceName resource = configured == staticResources.end() ? LuduvoResourceName{name, std::nullopt, builtin} : *configured->second;
             resource.builtIn = resource.builtIn || builtin;
             std::string columns;
@@ -867,7 +869,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                 for (const auto& kind : bindings.resolveResourceTargets(symbol, LuduvoBindingTargetKind::TypeArgument, index))
                 {
                     const auto names = resourceNames(kind, true);
-                    addNames({names.begin(), names.end()}, parameter->location, kind == "event-table" ? "Event table" : kind);
+                    addNames({names.begin(), names.end()}, document.convertLocation(parameter->location), kind == "event-table" ? "Event table" : kind);
                 }
             }
             return;
@@ -906,11 +908,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                                           symbol.compare(0, 9, "Instance.") == 0 && call->args.size ? call->args.data[0] :
                                           symbol.compare(0, 6, "World.") == 0 ? (member ? member->expr : nullptr) : nullptr;
                     const auto names = resourceNames(binding.kind, false, receiver);
-                    const auto first = items.size();
-                    addNames({names.begin(), names.end()}, Luau::Location(position, position),
-                        binding.kind == "event-table" ? "Event table" : binding.kind);
-                    for (size_t i = first; i < items.size(); ++i)
-                        items[i].textEdit->range = *range;
+                    addNames({names.begin(), names.end()}, *range, binding.kind == "event-table" ? "Event table" : binding.kind);
                 }
             }
             return;
@@ -954,7 +952,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         {
             const auto names = resourceNames(kind, true, receiver);
             if (bracket)
-                addNames({names.begin(), names.end()}, location, kind == "handle" ? "Handle" : kind);
+                addNames({names.begin(), names.end()}, document.convertLocation(location), kind == "handle" ? "Handle" : kind);
             else
                 for (const auto& name : names)
                 {

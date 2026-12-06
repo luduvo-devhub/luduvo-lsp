@@ -221,7 +221,7 @@ TEST_CASE("luduvo_rich_completion_documentation_matches_hover_presentation")
                 Camera: any,
             },
             read Prefabs: {
-                Spawn: (name: string) -> {}?,
+                Spawn: (prefab: string) -> {}?,
             },
         }
     )";
@@ -243,7 +243,7 @@ TEST_CASE("luduvo_rich_completion_documentation_matches_hover_presentation")
 
     auto world = requireItem(fixture.workspace.completion(params, nullptr), "World");
     REQUIRE(world.documentation);
-    CHECK_EQ(world.documentation->value, "# [game.World ](https://docs.luduvo.com/reference/World)↗\n\n"
+    CHECK_EQ(world.documentation->value, "### [game.World ](https://docs.luduvo.com/reference/World)↗\n\n"
                                          "`read-only`\n\n___\n\n"
                                          "The entity world");
 
@@ -254,7 +254,7 @@ TEST_CASE("luduvo_rich_completion_documentation_matches_hover_presentation")
 
     auto camera = requireItem(fixture.workspace.completion(params, nullptr), "Camera");
     REQUIRE(camera.documentation);
-    CHECK_EQ(camera.documentation->value, "# [game.World.Camera ](https://docs.luduvo.com/reference/Camera)↗\n\n"
+    CHECK_EQ(camera.documentation->value, "### [game.World.Camera ](https://docs.luduvo.com/reference/Camera)↗\n\n"
                                           "`uncheckable`\n\n___\n\n"
                                           "The active camera");
 
@@ -265,10 +265,10 @@ TEST_CASE("luduvo_rich_completion_documentation_matches_hover_presentation")
 
     auto spawn = requireItem(fixture.workspace.completion(params, nullptr), "Spawn");
     REQUIRE(spawn.documentation);
-    CHECK_EQ(spawn.documentation->value, "# [game.Prefabs.Spawn ](https://docs.luduvo.com/reference/Prefabs#Spawn)↗\n\n"
+    CHECK_EQ(spawn.documentation->value, "### [game.Prefabs.Spawn ](https://docs.luduvo.com/reference/Prefabs#Spawn)↗\n\n"
                                          "`resource-constrained`\n\n___\n\n"
                                          "Spawn a prefab\n\n"
-                                         "`name: string` expects a Luduvo prefab name.");
+                                         "`prefab: string` expects a Luduvo prefab name.");
 }
 
 TEST_CASE("luduvo_completion_deprecates_members_independently_of_documentation_sections")
@@ -334,7 +334,7 @@ TEST_CASE("luduvo_resource_completion_uses_bound_parameters")
         declare game: {
             World: World,
             Prefabs: {
-                Spawn: (name: string) -> Instance?,
+                Spawn: (prefab: string) -> Instance?,
                 RevertAddedComponent: (entity: Instance, name: string) -> (),
                 Echo: (text: string) -> string,
             },
@@ -392,8 +392,12 @@ TEST_CASE("luduvo_resource_completion_uses_bound_parameters")
 
     auto partial = requireItem(complete("game.Prefabs.Spawn(\"Cr|\")"), "Crate");
     REQUIRE(partial.textEdit);
+    CHECK_EQ(partial.filterText, "\"Crate");
     CHECK_EQ(partial.textEdit->newText, "\"Crate\"");
     CHECK_EQ(applyEdit("game.Prefabs.Spawn(\"Cr\")", {*partial.textEdit}), "game.Prefabs.Spawn(\"Crate\")");
+
+    CHECK_EQ(requireItem(complete("game.Prefabs.Spawn('Cr|')"), "Crate").filterText, "'Crate");
+    CHECK_EQ(requireItem(complete("game.Prefabs.Spawn([=[Cr|]=])"), "Crate").filterText, "[=[Crate");
 
     auto laterArgument = complete("game.Prefabs.RevertAddedComponent(instance, \"|\")");
     CHECK(getItem(laterArgument, "Health"));
@@ -433,7 +437,7 @@ TEST_CASE("luduvo_resource_completion_uses_fragment_type_information")
 {
     const std::string definitions = R"(
         declare game: {
-            Prefabs: { Spawn: (name: string) -> {}? },
+            Prefabs: { Spawn: (prefab: string) -> {}? },
         }
     )";
 
@@ -474,7 +478,7 @@ TEST_CASE("luduvo_resource_completion_groups_builtin_and_custom_entries")
         }
         declare game: {
             World: World,
-            Prefabs: { Spawn: (name: string) -> {}? },
+            Prefabs: { Spawn: (prefab: string) -> {}? },
         }
     )";
 
@@ -507,7 +511,7 @@ TEST_CASE("luduvo_resource_completion_groups_builtin_and_custom_entries")
     CHECK_EQ(custom.labelDetails, std::nullopt);
     CHECK_EQ(custom.detail, "prefab");
     REQUIRE(custom.documentation);
-    CHECK(custom.documentation->value.find("# MyProjectPrefab\n\n`prefab`") == 0);
+    CHECK(custom.documentation->value.find("### MyProjectPrefab\n\n`prefab`") == 0);
     CHECK(custom.documentation->value.find("A project-defined prefab") != std::string::npos);
     const auto old = requireItem(items, "OldPrefab");
     CHECK(old.deprecated == true);
@@ -532,7 +536,7 @@ TEST_CASE("luduvo_resource_completion_groups_builtin_and_custom_entries")
     params.position = componentMarker;
     const auto component = requireItem(fixture.workspace.completion(params, nullptr), "AdornmentHandles");
     REQUIRE(component.documentation);
-    CHECK(component.documentation->value.find("# AdornmentHandles\n\n`component` · `built-in`") == 0);
+    CHECK(component.documentation->value.find("### AdornmentHandles\n\n`component` · `built-in`") == 0);
 }
 
 TEST_CASE("luduvo_instance_constructor_suggests_documented_objects")
@@ -549,7 +553,7 @@ TEST_CASE("luduvo_instance_constructor_suggests_documented_objects")
     const auto part = requireItem(fixture.workspace.completion(params, nullptr), "Part");
     REQUIRE(part.documentation);
     CHECK(part.documentation->value.find("Starting components: Position") != std::string::npos);
-    CHECK(part.documentation->value.find("# Part") == std::string::npos);
+    CHECK(part.documentation->value.find("### Part") == std::string::npos);
 }
 
 TEST_CASE("luduvo_plugin_edit_create_suggests_documented_objects_for_class")
@@ -582,7 +586,7 @@ TEST_CASE("luduvo_resource_completion_honors_empty_groups_and_disables")
         }
         declare game: {
             World: World,
-            Prefabs: { Spawn: (name: string) -> Instance? },
+            Prefabs: { Spawn: (prefab: string) -> Instance? },
         }
     )";
 

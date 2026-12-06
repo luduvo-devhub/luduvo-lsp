@@ -819,6 +819,7 @@ TEST_CASE("project_service_specializes_cross_script_calls_and_restores_literal_a
     REQUIRE(coreItem->textEdit);
     CHECK(applyEdit(completionText, {*coreItem->textEdit}) == "local event = game.EventTable(\"CoreChat\")");
     REQUIRE(item->textEdit);
+    CHECK_EQ(item->filterText, "\"Chat");
     CHECK(applyEdit(completionText, {*item->textEdit}) == "local event = game.EventTable(\"Chat\")");
     const auto producer = fixture.newDocument("scripts/register.server.luau", "");
     for (size_t revision = 0; revision < 6; ++revision)

@@ -7,11 +7,12 @@ from dataclasses import dataclass, field
 
 
 COMMENT = re.compile(r"^\s*--\s?(.*)$")
-EXTERN = re.compile(r"^\s*declare\s+extern\s+type\s+([A-Za-z_]\w*)\s+with\s*$")
+EXTERN = re.compile(r"^\s*declare\s+extern\s+type\s+([A-Za-z_]\w*)\s+with\s*(end)?\s*$")
 TABLE_TYPE = re.compile(r"^\s*(?:export\s+)?type\s+([A-Za-z_]\w*)(?:<.*>)?\s*=\s*\{\s*$")
-GLOBAL_TABLE = re.compile(r"^\s*declare\s+([A-Za-z_]\w*)\s*:\s*\{\s*$")
+TYPE_ALIAS = re.compile(r"^(?:export\s+)?type\s+([A-Za-z_]\w*)(?:<.*?>)?\s*=\s*(.+)$")
+GLOBAL_TABLE = re.compile(r"^\s*declare\s+([A-Za-z_]\w*)\s*:\s*(?:(.+?)\s*&\s*)?\{\s*$")
 GLOBAL_VALUE = re.compile(r"^\s*declare\s+([A-Za-z_]\w*)\s*:\s*(.+?)\s*$")
-FIELD = re.compile(r"^\s*(read\s+)?([A-Za-z_]\w*)\s*:\s*(.+?)\s*,?\s*$")
+FIELD = re.compile(r"^\s*(?:(read|write)\s+)?([A-Za-z_]\w*)\s*:\s*(.+?)\s*,?\s*$")
 EXTERN_METHOD = re.compile(r"^\s*(?:@\[.*\]\s*)?function\s+([A-Za-z_]\w*)([<(].*)$")
 NESTED_TABLE = re.compile(r"^\s*(read\s+)?([A-Za-z_]\w*)\s*:\s*\{\s*$")
 DIRECTIVES = {"server-only", "client-only", "read-only"}
@@ -62,7 +63,7 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
     pending: list[str] = []
     package = f"@luduvo/{surface}"
 
-    def add(name: str, owner: str | None, kind: str, type_text: str, read: bool = False) -> None:
+    def add(name: str, owner: str | None, kind: str, type_text: str, access: str | None = None) -> None:
         comments = _comments(pending)
         records.append(
             {
@@ -72,13 +73,15 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
                 "type": type_text.rstrip(","),
                 "documentation": "\n".join(part for part in comments.prose if part),
                 "directives": sorted(comments.directives),
-                "read_only": read or "read-only" in comments.directives,
+                "read_only": access == "read" or "read-only" in comments.directives,
                 "write_scope": comments.write_scope,
                 "surfaces": [surface],
                 "documentation_symbols": [_symbol(package, kind, owner, name)],
                 "learn_more_link": None,
             }
         )
+        if access == "write":
+            records[-1]["accessor"] = "write"
         pending.clear()
 
     for line in source.splitlines():
@@ -92,6 +95,9 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
 
         stripped = line.strip()
         indent = len(line) - len(line.lstrip(" \t"))
+        if records and stripped.startswith(("&", "|")):
+            records[-1]["type"] += " " + stripped.removesuffix(",")
+            continue
         if stack and ((stack[-1].closing == "end" and stripped == "end") or (stack[-1].closing == "}" and stripped.startswith("}"))):
             stack.pop()
             pending.clear()
@@ -101,7 +107,8 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
         if match:
             name = match.group(1)
             add(name, None, "type", f"extern type {name}")
-            stack.append(Context(name, "end", "type", indent))
+            if not match.group(2):
+                stack.append(Context(name, "end", "type", indent))
             continue
         match = TABLE_TYPE.match(line)
         if match:
@@ -111,8 +118,8 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
             continue
         match = GLOBAL_TABLE.match(line)
         if match:
-            name = match.group(1)
-            add(name, None, "global", "table")
+            name, base = match.groups()
+            add(name, None, "global", f"{base} & table" if base else "table")
             stack.append(Context(name, "}", "global", indent))
             continue
         match = GLOBAL_VALUE.match(line)
@@ -120,20 +127,25 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
             add(match.group(1), None, "global", match.group(2))
             continue
 
+        match = TYPE_ALIAS.match(line)
+        if match and not stack:
+            add(match.group(1), None, "type", match.group(2))
+            continue
+
         match = NESTED_TABLE.match(line)
         if match and stack:
             read, name = match.groups()
             parent = stack[-1]
             kind = "type_member" if parent.kind == "type" else "global_member"
-            add(name, parent.path, kind, "table", bool(read))
+            add(name, parent.path, kind, "table", "read" if read else None)
             stack.append(Context(f"{parent.path}.{name}", "}", parent.kind, indent))
             continue
         match = FIELD.match(line)
         if match and stack:
-            read, name, type_text = match.groups()
+            access, name, type_text = match.groups()
             parent = stack[-1]
             kind = "type_member" if parent.kind == "type" else "global_member"
-            add(name, parent.path, kind, type_text, bool(read))
+            add(name, parent.path, kind, type_text, access)
             continue
 
         if stack and stack[-1].closing == "end":
@@ -146,6 +158,11 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
         # A non-comment declaration separator breaks comment adjacency.
         pending.clear()
 
+    writable = {row["documentation_symbols"][0] for row in records if row.get("accessor") == "write"}
+    for row in records:
+        if row["documentation_symbols"][0] in writable:
+            row["read_only"] = False
+            row.setdefault("accessor", "read")
     return records
 
 
@@ -166,6 +183,7 @@ def merge_surfaces(server: list[dict], client: list[dict]) -> list[dict]:
             tuple(record["directives"]),
             record["read_only"],
             record["write_scope"],
+            record.get("accessor"),
             record["learn_more_link"],
         )
         existing = merged.get(key)

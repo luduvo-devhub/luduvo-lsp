@@ -311,7 +311,20 @@ def render_statistics_tree(counts: dict[str, int], include_catalog_total: bool =
 
 
 def render_readme_statistics(counts: dict[str, int], luduvo_version: str) -> str:
-    tree = render_statistics_tree(counts, include_catalog_total=False)
+    if counts["Direct game members"]:
+        tree = render_statistics_tree(counts, include_catalog_total=False)
+    else:
+        tree = "\n".join(
+            f"{counts[key]:,} {label} ({counts[f'{key} with docs']:,} documented)"
+            for key, label in (
+                ("Type declarations", "type declarations"),
+                ("Type members", "type members"),
+                ("Global declarations", "global declarations"),
+                ("Global members", "global members"),
+                ("Components", "components"),
+                ("Prefabs", "prefabs"),
+            )
+        )
     return "\n".join(
         [
             README_STATS_START,

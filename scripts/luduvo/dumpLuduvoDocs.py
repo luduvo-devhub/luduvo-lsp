@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path, PurePosixPath
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin
+from zipfile import BadZipFile, ZipFile
 
 
 class WebsiteIndexError(RuntimeError):
@@ -146,6 +148,76 @@ def documented_details(body: str, paragraphs: list[str]) -> dict:
     return details
 
 
+def build_documentation(api: list[dict]) -> dict[str, dict]:
+    """Project API records onto the documentation symbols the LSP resolves."""
+    docs = {}
+    for record in api:
+        if record.get("accessor") == "write":
+            continue
+        entry = {
+            key: record[key]
+            for key in ("documentation", "learn_more_link", "code_sample", "default", "notes", "deprecated", "deprecation")
+            if record.get(key)
+        }
+        if record.get("read_only"):
+            entry["read_only"] = True
+        for key in ("scope", "write_scope"):
+            if record.get(key) in {"server", "client"}:
+                entry[key] = record[key]
+        if entry:
+            for symbol in record["documentation_symbols"]:
+                docs[symbol] = docs.get(symbol, {}) | entry
+    return dict(sorted(docs.items()))
+
+
+def enrich_from_mcp(api: list[dict], archive: Path) -> int:
+    """Add matching prose and examples from Studio's embedded API reference."""
+    sections = {}
+    try:
+        with ZipFile(archive) as bundle:
+            # Generated entries are fallbacks for hand-written reference pages.
+            paths = sorted(bundle.namelist(), key=lambda path: (not path.startswith("apidocs/generated/"), path))
+            for path in paths:
+                if not path.startswith("apidocs/") or not path.endswith(".md") or path.startswith("apidocs/pages/"):
+                    continue
+                destination = PurePosixPath(path)
+                owner = destination.parent.name if len(destination.parts) == 4 else destination.stem
+                name = None
+                parts = re.split(r"(?m)^(#{1,2}) ([^\n]+)\n", bundle.read(path).decode("utf-8").replace("\r\n", "\n"))
+                for level, title, body in zip(parts[1::3], parts[2::3], parts[3::3]):
+                    if level == "#":
+                        owner, name = title.strip(), None
+                    else:
+                        name = title.strip()
+                    if body.strip():
+                        sections[(owner, name)] = (path, body.strip())
+    except (BadZipFile, OSError, UnicodeError) as error:
+        raise WebsiteIndexError(f"could not read Studio MCP docs archive {archive}: {error}") from error
+    if not sections:
+        raise WebsiteIndexError(f"Studio MCP docs archive {archive} has no API reference sections")
+
+    matched = 0
+    for record in api:
+        owner, name = record["owner"], record["name"]
+        if owner:
+            owner = owner.removeprefix("game.")
+            section = sections.get((owner, name)) or sections.get((owner.removesuffix("Component"), name))
+        else:
+            section = sections.get((name, None))
+        if not section:
+            continue
+        path, markdown = section
+        summary = re.split(r"\n\s*\n|\n(?:Type|Default|Example|Effects|Errors):|\n```", markdown, maxsplit=1)[0]
+        if summary and not summary.startswith(("```", "- ")) and not record["documentation"]:
+            summary = re.sub(r"\[([^\]]+)\]\([^()]+\)", r"\1", summary)
+            record["documentation"] = " ".join(summary.split())
+        if not record.get("code_sample") and (example := re.search(r"^```luau\n(.*?)^```", markdown, re.MULTILINE | re.DOTALL)):
+            record["code_sample"] = example[1].strip()
+        record["mcp_resource"] = path
+        matched += 1
+    return matched
+
+
 def enrich_from_website(api: list[dict], source: str, reference_url: str) -> None:
     """Prefer website prose and metadata for matching declaration symbols."""
     entries = reference_entries(source)
@@ -195,8 +267,6 @@ def enrich_from_website(api: list[dict], source: str, reference_url: str) -> Non
             else:
                 continue
         elif kind == "global":
-            if name in system_pages or (name in class_pages and name != "Instance"):
-                continue
             path = f"{name}/"
         elif owner == "game":
             if name in system_pages:

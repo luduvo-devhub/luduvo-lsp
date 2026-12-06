@@ -16,7 +16,7 @@ const std::vector<LuduvoBuiltinResourceBinding> luduvoBuiltinResourceBindings = 
     {"game.Prefabs.Exists", "name", "prefab"},
     {"game.Prefabs.Id", "name", "prefab"},
     {"game.Prefabs.RevertAddedComponent", "name", "component"},
-    {"game.Prefabs.Spawn", "name", "prefab"},
+    {"game.Prefabs.Spawn", "prefab", "prefab"},
     {"game.World.Each", "component", "component"},
     {"game.World.HasComponent", "component", "component"},
     {"game.World.Query", "components", "component", true, true},

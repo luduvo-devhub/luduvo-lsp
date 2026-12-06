@@ -30,6 +30,9 @@ INSTANCE_DECLARATION = re.compile(r"^\s*declare\s+extern\s+type\s+Instance\s+wit
 INSTANCE_COMPONENT = re.compile(
     r"^\s*(?:read\s+)?([A-Za-z][A-Za-z0-9_]*)\s*:\s*[A-Za-z][A-Za-z0-9_]*Component\??\s*,?\s*$"
 )
+NAMESPACE_COMPONENT = re.compile(
+    r"^\s*read\s+([A-Za-z][A-Za-z0-9_]*)\s*:\s*(?:\w+Component|(?:\w+)?ComponentHandle)\s*,?\s*$"
+)
 DEFINITION_PATHS = (
     ROOT / "globalTypes.luduvo.server.d.luau",
     ROOT / "globalTypes.luduvo.client.d.luau",
@@ -145,15 +148,15 @@ def extract_component_descriptions(editor: bytes, component_names: list[str]) ->
         candidates.setdefault(name, []).append(description)
 
     descriptions = {name: set(filter(None, matches)) for name, matches in candidates.items()}
-    ambiguous = sorted(name for name, matches in descriptions.items() if len(matches) > 1)
-    if ambiguous:
-        raise ResourceCatalogError(f"ambiguous component descriptions for {ambiguous[0]!r}")
     minimum_recognized = max(1, len(component_names) // 2)
     if len(candidates) < minimum_recognized:
         raise ResourceCatalogError(
             f"LuduvoEditor component metadata layout changed: recognized {len(candidates)} of {len(component_names)} components"
         )
-    return {name: next(iter(matches)) for name, matches in descriptions.items() if matches}
+    ambiguous = sorted(name for name, matches in descriptions.items() if len(matches) > 1)
+    if ambiguous:
+        print(f"warning: skipped ambiguous component descriptions: {', '.join(ambiguous)}")
+    return {name: next(iter(matches)) for name, matches in descriptions.items() if len(matches) == 1}
 
 
 def release_manifest(channel_url: str = RELEASE_CHANNEL_URL) -> dict:
@@ -202,15 +205,18 @@ def sorted_unique(names: list[str]) -> list[str]:
 def instance_component_names(declaration_sources: list[str]) -> list[str]:
     names = []
     for source in declaration_sources:
-        inside_instance = False
+        field_pattern = None
         for line in source.splitlines():
-            if not inside_instance:
-                inside_instance = INSTANCE_DECLARATION.fullmatch(line) is not None
+            if INSTANCE_DECLARATION.fullmatch(line):
+                field_pattern = INSTANCE_COMPONENT
+                continue
+            if line.strip() == "declare extern type ComponentNamespace with":
+                field_pattern = NAMESPACE_COMPONENT
                 continue
             if line.strip() == "end":
-                inside_instance = False
+                field_pattern = None
                 continue
-            if match := INSTANCE_COMPONENT.fullmatch(line):
+            if field_pattern and (match := field_pattern.fullmatch(line)):
                 names.append(match.group(1))
     return sorted_unique(names)
 

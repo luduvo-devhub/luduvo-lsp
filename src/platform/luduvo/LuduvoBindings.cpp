@@ -284,12 +284,12 @@ std::vector<LuduvoResolvedResourceBinding> LuduvoBindingRegistry::resolveResourc
                 [&](const LuduvoResolvedResourceBinding& existing)
                 {
                     return existing.parameter == parameter && existing.kind == binding.kind &&
-                           existing.typeParameterIndex == target.indices.front() && existing.variadic == binding.target.variadic &&
+                           existing.typeParameterIndex == target.indices.front() && existing.variadic == target.variadic &&
                            existing.overloadIndex == target.overloadIndex;
                 });
             if (duplicate == result.end())
                 result.push_back(
-                    {parameter, binding.kind, target.indices.front(), binding.target.variadic, binding.pluralResourceNoun, target.overloadIndex});
+                    {parameter, binding.kind, target.indices.front(), target.variadic, binding.pluralResourceNoun, target.overloadIndex});
         }
 
         if (warnings && !foundCompatibleParameter)

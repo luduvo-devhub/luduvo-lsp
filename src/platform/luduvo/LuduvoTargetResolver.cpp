@@ -146,10 +146,10 @@ std::vector<CallableTarget> resolveCallableTarget(Luau::TypeId callableType, con
     for (const CallableOverload& overload : callableOverloads(callableType))
     {
         auto [arguments, tail] = Luau::flatten(overload.function->argTypes);
-        if (variadic)
+        // A selected overload may expose a named parameter in place of the
+        // declaration's variadic tail. Resolve that parameter below.
+        if (variadic && tail)
         {
-            if (!tail)
-                continue;
             if (const auto variadicType = Luau::get<Luau::VariadicTypePack>(Luau::follow(*tail)))
                 result.push_back({overload.function, {variadicType->ty}, {arguments.size()}, overload.index, true});
             continue;
@@ -214,6 +214,26 @@ std::optional<lsp::Range> resourceCompletionRange(
     }
 
     return std::nullopt;
+}
+
+std::string resourceCompletionFilterPrefix(const TextDocument& document, const lsp::Range& replacementRange)
+{
+    const std::string text = document.getText(replacementRange);
+    if (text.empty())
+        return {};
+
+    // Clients can match the text from the start of the edit, including the opening delimiter.
+    if (text.front() == '"' || text.front() == '\'' || text.front() == '`')
+        return text.substr(0, 1);
+
+    if (text.front() == '[')
+    {
+        const size_t end = text.find_first_not_of('=', 1);
+        if (end != std::string::npos && text[end] == '[')
+            return text.substr(0, end + 1);
+    }
+
+    return {};
 }
 
 } // namespace luduvo
