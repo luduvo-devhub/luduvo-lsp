@@ -30,18 +30,18 @@ Then you'll probable be fine
 ## Luduvo definitions
 
 <!-- luduvo-api-stats:start -->
-As of Luduvo 60, the prefab section of `resources.luduvo.json`, `globalTypes.luduvo.client.d.luau`, and `globalTypes.luduvo.server.d.luau` files inside Luduvo LSP are essentially copy/pasted global type files straight from Luduvo itself (you can find them in the `prefabs/` and `defs/` directory of your Luduvo install's roaming data equivalent respectively). The components side of `resources.luduvo.json` was dumped from Luduvo's `LuduvoEditor.exe`. Currently, these files contain ~6809 entries spanning across:
+As of Luduvo 61, the prefab section of `resources.luduvo.json`, `globalTypes.luduvo.client.d.luau`, and `globalTypes.luduvo.server.d.luau` files inside Luduvo LSP are essentially copy/pasted global type files straight from Luduvo itself (you can find them in the `prefabs/` and `defs/` directory of your Luduvo install's roaming data equivalent respectively). The components side of `resources.luduvo.json` was dumped from Luduvo's `LuduvoEditor.exe`. Currently, these files contain ~6809 entries spanning across:
 
 ```text
-├── 6,546 API entries (912 documented)
-│   ├── 6,223 Entries under 798 Global Types (642 documented)
+├── 6,548 API entries (912 documented)
+│   ├── 6,224 Entries under 798 Global Types (642 documented)
 │   │   ├── 792 Types with members (77 documented)
 │   │   │   ├── 792 Other types (Query, Signal, UDim2, etc. | 77 documented)
-│   │   │   │   └── 5,425 Members (Query.With, Signal.Connect, UDim2.Scale, etc. | 565 documented)
+│   │   │   │   └── 5,426 Members (Query.With, Signal.Connect, UDim2.Scale, etc. | 565 documented)
 │   │   │   ├── The literal `Instance` type (documented)
 │   │   │   └── The literal `World` type (documented)
 │   │   └── 6 Types without members (AnimLayers, CloudStore, Pair, etc. | none documented)
-│   └── 323 Entries under 45 Global Variables/Classes (270 documented)
+│   └── 324 Entries under 46 Global Variables/Classes (270 documented)
 │       ├── 42 Variables/classes with members (17 documented)
 │       │   ├── 42 Other variables/classes (UDim2, Vector3, task, etc. | 17 documented)
 │       │   │   └── 278 Members (UDim2.new, Vector3.xAxis, task.wait, etc. | 252 documented)
@@ -57,10 +57,10 @@ As of Luduvo 60, the prefab section of `resources.luduvo.json`, `globalTypes.lud
 │       │       └── 0 Members across the 0 services (all documented)
 │       │           ├── 0 Members under 0 table services (game.Physics.Raycast, game.Input.Key, etc. | all documented)
 │       │           └── 0 Members from the literal `World` type above (game.World.Query, game.World.Each, etc. | all documented)
-│       └── 3 Variables without members (EventTableDump, handles, print, self, tick, warn | 1 documented)
+│       └── 4 Variables without members (EventTableDump, handles, print, self, tick, warn | 1 documented)
 ├── 223 Exposed* components (Anchored, MultiJump, etc. | none documented)
 │   └── * = Luduvo uses more components than this, but those aren't exposed in scripts
-└── 40 Prefabs (Part, Hotbar, etc. | none documented)
+└── 38 Prefabs (Part, Hotbar, etc. | none documented)
 ```
 
 Out of said 6809 entries, there are docs for about 912 of them.

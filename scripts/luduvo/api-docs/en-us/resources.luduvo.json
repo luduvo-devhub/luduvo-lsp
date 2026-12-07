@@ -1,6 +1,6 @@
 {
   "formatVersion": 2,
-  "luduvoContentVersion": "18",
+  "luduvoContentVersion": "19",
   "resources": {
     "component": [
       {
@@ -676,7 +676,6 @@
     "prefab": [
       "BubbleStack",
       "Character",
-      "Chat",
       "ChatBubble",
       "Cone",
       "Console",
@@ -690,7 +689,6 @@
       "ImageLabel",
       "Leaderboard",
       "LoadingScreen",
-      "Menu",
       "NetworkStats",
       "OverheadHealthBar",
       "Part",
