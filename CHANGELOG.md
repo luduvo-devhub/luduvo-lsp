@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.71.4L-alpha] - 2026-12-13
+
 ### Added
 
 - Some Luduvo-specific things now asyncronously startup in the background, so you should see that the LSP starts up faster now!
@@ -18,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - 2 new flags in the CLI have been added to control which features are enabled based on the scripting API level:
     - `--script-api-level`, which lets you set the version of each lsp feature that will be used
     - `--feature`, which lets you enable or disable individual lsp features. Just keep repeating this flag for each feature you want to enable or disable
-  Check the configuration reference for more details, as there are too many fflags to list here without making this changelog too long
+      Check the configuration reference for more details, as there are too many fflags to list here without making this changelog too long
 - Component.* now has completion support for custom components
 - Custom components now have full hover/completion support
 - A new diagnostic for Net (`net.conflicting-declaration`) that lints for duplicate Net declarations that have different settings
@@ -51,7 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - In Legacy APIs, selecting a named overload of `Instance:AddComponent` preserves resource hints without reporting a missing variadic parameter
 - Many resource sources and bindings got updated to reflect the current API state
 - World.Query in strict mode shouldn't falsely lint anymore
-- Script Dumps has been updated to work with the latest API again 
+- Script Dumps has been updated to work with the latest API again
 - Hovering over scuffed types with many recursive overloads (like Query) shouldn't memory leak anymore (thanks, @novi)
 
 - In Roblox mode, a `.luaurc` alias that chains to the built-in `@game` alias (e.g. `"Shared": "@game/ReplicatedStorage/Shared"`) now resolves through the sourcemap, as it does in Roblox. It previously resolved as a filesystem path and reported "Unknown require" ([#1703](https://github.com/JohnnyMorganz/luau-lsp/issues/1703))

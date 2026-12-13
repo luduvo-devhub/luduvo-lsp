@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/luduvo-devhub/luduvo-lsp/issues"
   },
-  "version": "1.71.3",
+  "version": "1.71.4",
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -573,8 +573,15 @@
           "markdownDescription": "Enable or disable workspace features by dotted category. A specific category takes precedence over its parent and the default. Existing feature settings still apply.",
           "type": "object",
           "properties": {
-            "default": { "type": "boolean" },
-            "categories": { "type": "object", "additionalProperties": { "type": "boolean" } }
+            "default": {
+              "type": "boolean"
+            },
+            "categories": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
           },
           "additionalProperties": false,
           "default": {},
@@ -601,24 +608,48 @@
             "server": {
               "type": "object",
               "properties": {
-                "suffixes": { "type": "array", "items": { "type": "string" } },
-                "file": { "type": "string", "description": "Optional server declaration file relative to the workspace or an absolute path." }
+                "suffixes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "file": {
+                  "type": "string",
+                  "description": "Optional server declaration file relative to the workspace or an absolute path."
+                }
               },
               "additionalProperties": false
             },
             "client": {
               "type": "object",
               "properties": {
-                "suffixes": { "type": "array", "items": { "type": "string" } },
-                "file": { "type": "string", "description": "Optional client declaration file relative to the workspace or an absolute path." }
+                "suffixes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "file": {
+                  "type": "string",
+                  "description": "Optional client declaration file relative to the workspace or an absolute path."
+                }
               },
               "additionalProperties": false
             },
             "plugin": {
               "type": "object",
               "properties": {
-                "suffixes": { "type": "array", "items": { "type": "string" } },
-                "file": { "type": "string", "description": "Optional Studio plugin declarations layered on the selected server API. Accepts a workspace-relative or absolute path." }
+                "suffixes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "file": {
+                  "type": "string",
+                  "description": "Optional Studio plugin declarations layered on the selected server API. Accepts a workspace-relative or absolute path."
+                }
               },
               "additionalProperties": false
             }
@@ -626,16 +657,48 @@
           "additionalProperties": {
             "type": "object",
             "properties": {
-              "suffixes": { "type": "array", "items": { "type": "string" } },
-              "file": { "type": "string", "description": "Optional declaration file relative to the workspace or an absolute path." },
-              "base": { "type": "string", "enum": ["server", "client"], "default": "server" }
+              "suffixes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "file": {
+                "type": "string",
+                "description": "Optional declaration file relative to the workspace or an absolute path."
+              },
+              "base": {
+                "type": "string",
+                "enum": [
+                  "server",
+                  "client"
+                ],
+                "default": "server"
+              }
             },
             "additionalProperties": false
           },
           "default": {
-            "server": { "suffixes": [".server.lua", ".server.luau"] },
-            "client": { "suffixes": [".client.lua", ".client.luau"] },
-            "plugin": { "suffixes": [".plugin.lua", ".plugin.luau", ".plugins.lua", ".plugins.luau"] }
+            "server": {
+              "suffixes": [
+                ".server.lua",
+                ".server.luau"
+              ]
+            },
+            "client": {
+              "suffixes": [
+                ".client.lua",
+                ".client.luau"
+              ]
+            },
+            "plugin": {
+              "suffixes": [
+                ".plugin.lua",
+                ".plugin.luau",
+                ".plugins.lua",
+                ".plugins.luau"
+              ]
+            }
           },
           "scope": "resource"
         },
@@ -655,7 +718,10 @@
         },
         "luduvo-lsp.platform.luduvo.definitions.defaultEnvironment": {
           "markdownDescription": "Declaration environment used when no filename suffix or Studio plugin entrypoint matches. Use server, client, plugin, or a name from #luduvo-lsp.platform.luduvo.definitions.environments#. Null uses the old defaultScriptSide setting if present, otherwise server.",
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "default": null,
           "scope": "resource"
         },
@@ -706,12 +772,26 @@
           "properties": {
             "net.conflicting-declaration": {
               "type": "string",
-              "enum": ["default", "error", "warning", "information", "hint", "off"],
+              "enum": [
+                "default",
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ],
               "description": "Incompatible registrations of the same Net message"
             },
             "component.presence": {
               "type": "string",
-              "enum": ["default", "error", "warning", "information", "hint", "off"],
+              "enum": [
+                "default",
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ],
               "description": "Using a fallback-backed entity property as a component presence check"
             },
             "script.autorun-self-access": {
@@ -1966,7 +2046,7 @@
           {
             "id": "slang-export",
             "title": "Export the Slang Shader API",
-            "description": "For shader projects, set an export directory and add it to your Slang language server’s search paths. Luduvo LSP refreshes the files in the background at startup.\n[Configure Slang Export](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.slangExportPath%22)",
+            "description": "For shader projects, set an export directory and add it to your Slang language server\u2019s search paths. Luduvo LSP refreshes the files in the background at startup.\n[Configure Slang Export](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.slangExportPath%22)",
             "media": {
               "markdown": "assets/walkthrough-slang-export.md"
             },
@@ -2051,9 +2131,7 @@
     "eslint": "^8.57.0",
     "mocha": "^12.0.3",
     "prettier": "^3.8.2",
-    "esbuild": "^0.28.1",
     "npm-run-all": "^4.1.5",
-    "prettier": "^3.8.2",
     "typescript": "^5.5.3"
   },
   "dependencies": {
