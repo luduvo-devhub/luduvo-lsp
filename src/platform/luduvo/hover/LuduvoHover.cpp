@@ -76,7 +76,8 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     // Limit Luau's expansion before allocating the hover preview.
     options.maxTypeLength = 8192;
 
-    const std::string rawType = Luau::toString(subject.type, options);
+    const auto hoverType = subject.callSignature.value_or(subject.type);
+    const std::string rawType = Luau::toString(hoverType, options);
     const auto& declarationTarget = subject.declaration;
     const bool directMemberInitializer = subject.directMemberInitializer;
 
@@ -85,14 +86,14 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     if (subject.documentation)
         documentation = *subject.documentation;
 
-    const Luau::TypeId resolvedType = Luau::follow(subject.type);
+    const Luau::TypeId resolvedType = Luau::follow(hoverType);
     std::optional<std::string> fallbackTitle = types::getTypeName(resolvedType);
     if (!fallbackTitle && Luau::is<Luau::PrimitiveType, Luau::SingletonType, Luau::UnionType, Luau::IntersectionType>(resolvedType))
         fallbackTitle = rawType;
     if (!fallbackTitle && !declarationTarget.name.empty())
         fallbackTitle = declarationTarget.name;
 
-    auto renderedType = normalizeRichHoverType(subject.type, options);
+    auto renderedType = normalizeRichHoverType(hoverType, options);
     const auto limit = configuration.hover.maxTypeDefinitionLength;
     if (declarationTarget.kind == HoverDeclarationKind::Global && limit && renderedType.size() > *limit &&
         renderedType.find(" where ") != std::string::npos)
@@ -100,19 +101,19 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
         auto compact = options;
         compact.exhaustive = false;
         compact.hideTableAliasExpansions = true;
-        renderedType = normalizeRichHoverType(subject.type, compact);
+        renderedType = normalizeRichHoverType(hoverType, compact);
     }
     const std::string expandedType = Luau::is<Luau::ExternType, Luau::UnionType>(resolvedType)
-                                         ? getRichHoverTypeDefinition(subject.type, options)
+                                         ? getRichHoverTypeDefinition(hoverType, options)
                                          : renderedType;
-    const std::string declaration = makeDeclaration(subject.type, renderedType, expandedType, declarationTarget, options);
+    const std::string declaration = makeDeclaration(hoverType, renderedType, expandedType, declarationTarget, options);
     std::optional<Luau::Property> property;
     if (subject.property)
         property = *subject.property;
     const auto constrainedResources = resolveResourceBindings(documentationSymbol, subject.type);
     RichHoverInput hoverInput{
-        subject.type, declaration, documentationSymbol, std::move(property), documentation, fallbackTitle, directMemberInitializer, true};
-    hoverInput.overloads = makeRichHoverOverloads(subject.type, declarationTarget, options, constrainedResources);
+        hoverType, declaration, documentationSymbol, std::move(property), documentation, fallbackTitle, directMemberInitializer, true};
+    hoverInput.overloads = makeRichHoverOverloads(hoverType, declarationTarget, options, constrainedResources);
     std::string rendered = renderRichHover(configuration.hover, analyzeRichHover(constrainedResources, hoverInput)) + provenance;
     if (schemas)
         rendered += stale + schemas->debug(context.moduleName, subject.node->asExpr(), subject.type);

@@ -210,6 +210,7 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
 
     std::optional<std::pair<std::string, Luau::TypeFun>> typeAliasInformation = std::nullopt;
     std::optional<Luau::TypeId> type = std::nullopt;
+    std::optional<Luau::TypeId> callSignature;
     std::optional<std::string> documentationSymbol = std::nullopt;
     std::optional<DocumentationLocation> documentationLocation = std::nullopt;
     std::optional<Luau::Property> hoveredProperty = std::nullopt;
@@ -283,10 +284,10 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
         // Special case, we want to check if there is a parent in the ancestry, and if it is an AstTable
         // If so, and we are hovering over a prop, we want to give type info for the assigned expression to the prop
         // rather than just "string"
-        auto ancestry = Luau::findAstAncestryOfPosition(sourceModule, position);
-        if (ancestry.size() >= 2 && ancestry.at(ancestry.size() - 2)->is<Luau::AstExprTable>())
+        const auto ancestry = Luau::findAstAncestryOfPosition(sourceModule, position);
+        auto parentNode = ancestry.size() >= 2 ? ancestry[ancestry.size() - 2] : nullptr;
+        if (auto parent = parentNode ? parentNode->as<Luau::AstExprTable>() : nullptr)
         {
-            auto parent = ancestry.at(ancestry.size() - 2)->as<Luau::AstExprTable>();
             for (const auto& [kind, key, value] : parent->items)
             {
                 if (key && key->location.contains(position))
@@ -331,6 +332,14 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
             documentationLocation = {moduleName, local->local->location};
         }
 
+        if (auto call = parentNode ? parentNode->as<Luau::AstExprCall>() : nullptr; call && call->func == expr)
+            if (auto selected = module.astOverloadResolvedTypes.find(call))
+            {
+                auto resolved = Luau::follow(*selected);
+                if (Luau::is<Luau::FunctionType>(resolved))
+                    callSignature = resolved;
+            }
+
         if (!type)
         {
             if (auto it = module.astTypes.find(expr))
@@ -348,6 +357,8 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
         }
     }
 
+    if (!type)
+        type = callSignature;
     if (!type)
         return std::nullopt;
     type = Luau::follow(*type);
@@ -417,5 +428,5 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
             useComments(printMoonwaveDocumentation(workspace.getComments(documentationLocation->moduleName, documentationLocation->location)));
     }
     return HoverSubject{exprOrLocal, node, scope, *type, declaration, literal, directMemberInitializer, std::move(typeAliasInformation),
-        std::move(hoveredProperty), subjectSymbol, std::move(documentation)};
+        std::move(hoveredProperty), subjectSymbol, std::move(documentation), callSignature};
 }

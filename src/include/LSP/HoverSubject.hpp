@@ -37,6 +37,8 @@ struct HoverSubject
     std::optional<Luau::Property> property;
     std::optional<std::string> documentationSymbol;
     std::optional<PrintedDocumentation> documentation;
+    // Keep the declaration type for documentation and bindings and use this signature for display.
+    std::optional<Luau::TypeId> callSignature;
 };
 
 std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, const Luau::ModuleName& moduleName,

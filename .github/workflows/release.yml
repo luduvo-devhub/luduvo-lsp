@@ -87,6 +87,9 @@ jobs:
 
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write # Upload release assets
+      id-token: write # Trusted Publishing to the Visual Studio Marketplace
     steps:
       - uses: actions/checkout@v6
         with:

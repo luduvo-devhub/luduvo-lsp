@@ -106,7 +106,7 @@ std::string renderStandardHover(const HoverSubject& subject, const Luau::ModuleP
     auto node = subject.node;
     auto scope = subject.scope;
     auto& typeAliasInformation = subject.typeAliasInformation;
-    const auto type = subject.type;
+    const auto type = subject.callSignature.value_or(subject.type);
 
     Luau::ToStringOptions opts;
     opts.exhaustive = true;

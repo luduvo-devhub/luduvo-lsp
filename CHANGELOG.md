@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Script dumps now use the MCP docs to autofill missing docs for web API docs and have a seprate dump command to extract mcp docs for Windows builds of LuduvoEditor
 - `:Find` supports child autocomplete for every individual `/`
 
+- Added support for requiring `.jsonc` files as modules, matching Rojo. Comments and trailing commas are allowed ([#1457](https://github.com/JohnnyMorganz/luau-lsp/issues/1457))
+
 ### Changed
 
 - Rich hover and completion titles are smaller so that hovers don't look completely crazy in VSCode
@@ -52,6 +54,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Script Dumps has been updated to work with the latest API again 
 - Hovering over scuffed types with many recursive overloads (like Query) shouldn't memory leak anymore (thanks, @novi)
 
+- In Roblox mode, a `.luaurc` alias that chains to the built-in `@game` alias (e.g. `"Shared": "@game/ReplicatedStorage/Shared"`) now resolves through the sourcemap, as it does in Roblox. It previously resolved as a filesystem path and reported "Unknown require" ([#1703](https://github.com/JohnnyMorganz/luau-lsp/issues/1703))
+- `luau-lsp analyze` now reports each module's type errors once. A file that was already checked as a dependency of an earlier analyzed file printed its own type errors again, along with those of every module it requires
+
 ## [1.71.3L-alpha] - 2026-11-25
 
 ### Added
@@ -72,7 +77,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Sync to upstream Luau 0.747
+- Sync to upstream Luau 0.750
 - **Breaking**: `luau-lsp analyze` now uses the new Luau type solver by default, as upstream Luau no longer treats `LuauSolverV2` as an experimental flag. The language server is also affected when all FFlags are enabled by default. Pass `--flag:LuauSolverV2=false` to keep the old solver
 - Luduvo hover titles no longer include a generic client or server version suffix. Instead, the read-only tag will be doing most of the heavy lifting
 - Automatic context refresh's default has been changed to use the bundled `ldv-dump` tool instead of the old `world.dump` method
@@ -384,6 +389,16 @@ In practice, it looks like this now:
 - User-provided `types.documentationFiles` are no longer accidentally overwritten by bundled Luduvo documentation
 - Documentation hover's markdown no longer mistakes the `---` separator for a header and make the learn more button giant
 - `test.luau` is formatted correctly for what might be the first time ever
+
+### Fixed
+
+- Fixed files and directories whose paths are 260 characters or longer being inaccessible on Windows, which caused requires to those files to fail to resolve ([#1581](https://github.com/JohnnyMorganz/luau-lsp/issues/1581))
+- Fixed `luau-lsp analyze` erroring with `server not yet received configuration for diagnostics` when a sourcemap is enabled with other settings that enable workspace diagnostics.
+
+### Fixed
+
+- Hovering over an overloaded function at its call site only shows the matched overload
+- Hovering over a function at its call site now shows the resolved type signature for that call. For example, `function ClassData:Get<T>(self: ClassData<T>): T` is shown as `function ClassData:Get(self: ClassData<string>): string` when `T` is `string`
 
 ## [1.70.1] - 2026-09-27
 
