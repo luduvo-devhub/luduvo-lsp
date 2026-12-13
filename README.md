@@ -3,28 +3,28 @@
 A (very incomplete) fork of Jonny Morganz's [Luau Language Server](https://github.com/JohnnyMorganz/luau-lsp) to work with Luduvo. The docs linked in this readme only covers the Luduvo-specific changes, so [check them out](#further-reading) for more information on how to use this.
 
 <!-- luduvo-api-stats:start -->
-As of Luduvo 61, the prefab section of `resources.luduvo.json`, `globalTypes.luduvo.client.d.luau`, and `globalTypes.luduvo.server.d.luau` files inside Luduvo LSP are essentially copy/pasted global type files straight from Luduvo itself (you can find them in the `prefabs/` and `defs/` directory of your Luduvo install's roaming data equivalent respectively). The components side of `resources.luduvo.json` was dumped from Luduvo's `LuduvoEditor.exe`. Currently, these files contain ~6894 entries spanning across:
+As of Luduvo 61, the prefab section of `resources.luduvo.json`, `globalTypes.luduvo.client.d.luau`, and `globalTypes.luduvo.server.d.luau` files inside Luduvo LSP are essentially copy/pasted global type files straight from Luduvo itself (you can find them in the `prefabs/` and `defs/` directory of your Luduvo install's roaming data equivalent respectively). The components side of `resources.luduvo.json` was dumped from Luduvo's `LuduvoEditor.exe`. Currently, these files contain ~7618 entries spanning across:
 
 ```text
-├── 6,631 API entries (996 documented)
-│   ├── 6,307 entries under 808 types (726 documented)
-│   │   ├── 802 types with members (Entity, ComponentNamespace, Query, Signal, etc. | 87 documented)
-│   │   │   ├── 348 Entity members (71 documented)
-│   │   │   │   ├── 23 methods (entity:Has, entity:Find, entity:Set, etc. | 21 documented)
-│   │   │   │   └── 325 fields (entity.Position, entity.Parent, etc. | 50 documented)
+├── 7,219 API entries (2,527 documented)
+│   ├── 6,839 entries under 1,029 types (2,169 documented)
+│   │   ├── 802 types with members (Entity, ComponentNamespace, Query, Signal, etc. | 268 documented)
+│   │   │   ├── 641 Entity members (104 documented)
+│   │   │   │   ├── 24 methods (entity:Has, entity:Find, entity:Set, etc. | all documented)
+│   │   │   │   └── 617 fields (entity.Position, entity.Parent, etc. | 80 documented)
 │   │   │   ├── 308 Component namespace members (Component.Find, Component.Position, etc. | none documented)
-│   │   │   └── 4,843 other type members (Query.System, Signal.Connect, PluginEdit.Create, etc. | 568 documented)
-│   │   └── 6 types without member entries (AnimLayers, CharacterInit, WornInit, etc. | none documented)
-│   └── 324 entries under 46 globals (270 documented)
-│       └── 42 globals with separate member entries (Net, Input, Vector3, task, etc. | 17 documented)
+│   │   │   └── 4,861 other type members (Query.System, Signal.Connect, PluginEdit.Create, etc. | 1,778 documented)
+│   │   └── 227 types without member entries (AnimLayers, CharacterInit, WornInit, etc. | 19 documented)
+│   └── 380 entries under 47 globals (358 documented)
+│       └── 43 globals with separate member entries (Net, Input, Vector3, task, etc. | 42 documented)
 │           ├── 11 Entity global members (Entity.ActiveChanged, Entity.ChildAdded, Entity.Visible, etc. | all documented)
-│           └── 267 other global members (Net.ToServer, Prefabs.Spawn, Vector3.new, task.wait, etc. | 241 documented)
-├── 223 Exposed* components (Position, Character, Anchored, etc. | none documented)
+│           └── 322 other global members (Net.ToServer, Prefabs.Spawn, Vector3.new, task.wait, etc. | 302 documented)
+├── 361 Exposed* components (Position, Character, Anchored, etc. | 269 documented)
 │   └── * = Luduvo uses more components than this, but those aren't exposed in scripts
-└── 40 Prefabs (Part, ScreenGui, SpawnLocation, etc. | none documented)
+└── 38 Prefabs (Part, ScreenGui, SpawnLocation, etc. | none documented)
 ```
 
-Out of said 6894 entries, there are docs for about 996 of them.
+Out of said 7618 entries, there are docs for about 2796 of them.
 <!-- luduvo-api-stats:end -->
 
 Luduvo also refers to different global types depending on the script's scope (client, server, or plugin). Files ending in `.client.lua(u)` receive client globals, files ending in `.server.lua(u)` receive server globals, and files either ending with `.plugin(s).lua(u)` or belongs to `plugins/*/init.lua(u)` specifically receives plugin globals. Right now the default script side is set to `server` when parsing files that don't have a special suffix, but you can override this behavior in your config.

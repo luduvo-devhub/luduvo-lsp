@@ -4,16 +4,27 @@
   "resources": {
     "component": [
       {
-        "name": "Admin"
+        "name": "AcousticPerception",
+        "documentation": "Last acoustic stimulus received by the entity's HearingSense"
+      },
+      {
+        "name": "Admin",
+        "documentation": "Marks a player entity with administrator privileges"
       },
       {
         "name": "AdornmentHandles"
       },
       {
-        "name": "AeroSurface"
+        "name": "AerialPerspective",
+        "documentation": "Distance haze and sky in-scattering over the scene"
       },
       {
-        "name": "AirControl"
+        "name": "AeroSurface",
+        "documentation": "Lift and drag from the air flowing past the entity; the chord runs along -Z, the lift side is +Y"
+      },
+      {
+        "name": "AirControl",
+        "documentation": "Air strafing: keeps speed while coasting and accelerates when turning into a strafe"
       },
       {
         "name": "Ambient"
@@ -22,16 +33,40 @@
         "name": "Anchored"
       },
       {
+        "name": "AngularVelocity",
+        "documentation": "Angular velocity in deg/s about the vector's axis"
+      },
+      {
+        "name": "Animator",
+        "documentation": "Plays clips on a character and blends them with locomotion"
+      },
+      {
+        "name": "Assembly",
+        "documentation": "The model and the parts under it move as one body; a part with a joint and a nested assembly model are their own bodies, joined only by a weld"
+      },
+      {
+        "name": "Atmosphere",
+        "documentation": "Rayleigh and Mie sky scattering lit by the Sun"
+      },
+      {
         "name": "AtmosphereSky"
       },
       {
         "name": "Attachment"
       },
       {
-        "name": "AutoLocomotion"
+        "name": "AutoLocomotion",
+        "documentation": "Automatic walk/idle/jump clip selection from velocity and state"
       },
       {
-        "name": "AutoRotate"
+        "name": "AutoRotate",
+        "documentation": "The character turns to the move direction"
+      },
+      {
+        "name": "Avatar"
+      },
+      {
+        "name": "AvatarPending"
       },
       {
         "name": "Background"
@@ -43,16 +78,25 @@
         "name": "BackpackSlot"
       },
       {
-        "name": "Billboard"
+        "name": "Billboard",
+        "documentation": "Camera-facing text anchored to the entity"
       },
       {
-        "name": "BillboardOnTop"
+        "name": "BillboardOnTop",
+        "documentation": "The Billboard draws over walls instead of behind them"
       },
       {
-        "name": "BodyPart"
+        "name": "Body"
+      },
+      {
+        "name": "BodyPart",
+        "documentation": "Which body part this child entity is"
       },
       {
         "name": "BrickColor"
+      },
+      {
+        "name": "BubbleChatSettings"
       },
       {
         "name": "CameraFly"
@@ -64,37 +108,71 @@
         "name": "CameraOrbit"
       },
       {
+        "name": "CameraPose"
+      },
+      {
+        "name": "CameraTarget"
+      },
+      {
+        "name": "CameraTransform"
+      },
+      {
         "name": "Character"
       },
       {
-        "name": "CharacterAnimation"
+        "name": "CharacterAbilities",
+        "documentation": "Velocity changes the character's Action Bits fire inside its predicted move, alike on its client and the server"
+      },
+      {
+        "name": "CharacterAnimation",
+        "documentation": "Attaches an Animator once the six body parts exist"
       },
       {
         "name": "CharacterAppearance"
       },
       {
-        "name": "CharacterGravity"
+        "name": "CharacterGravity",
+        "documentation": "The character falls along its own Gravity Vector and stands up along its own Up Direction"
       },
       {
-        "name": "CharacterPhysics"
+        "name": "CharacterMoveIntent",
+        "documentation": "Desired horizontal velocity, jump velocity, and facing yaw for a character"
+      },
+      {
+        "name": "CharacterPhysics",
+        "documentation": "Opt-in dynamic torso body; Health and Locomotion alone are inert data"
       },
       {
         "name": "CharacterPose"
       },
       {
-        "name": "CharacterRig"
+        "name": "CharacterRig",
+        "documentation": "Kinematic limb bodies for the rig limb children, ridden on the torso and pose"
       },
       {
-        "name": "CharacterSurfaceAlign"
+        "name": "CharacterSurfaceAlign",
+        "documentation": "While the character stands on ground, its Up Direction turns to the floor under its feet, so it walks up walls and around planets"
       },
       {
-        "name": "CharacterTuning"
+        "name": "CharacterTuning",
+        "documentation": "World-wide locomotion and PD force controller tuning"
+      },
+      {
+        "name": "CharacterTuningOverride",
+        "documentation": "Replaces the world's CharacterTuning drive, brake, turn, step and launch values for this character"
+      },
+      {
+        "name": "ChatBadge"
+      },
+      {
+        "name": "ChatSettings"
       },
       {
         "name": "ClickDetector"
       },
       {
-        "name": "Climbable"
+        "name": "Climbable",
+        "documentation": "Characters that walk into this entity climb it, as they climb a truss"
       },
       {
         "name": "CloudModelSettings"
@@ -103,49 +181,78 @@
         "name": "CloudNoiseSettings"
       },
       {
-        "name": "Clouds"
+        "name": "Clouds",
+        "documentation": "Volumetric shell and lighting, drawn over every sky"
       },
       {
-        "name": "Collider"
+        "name": "Collider",
+        "documentation": "Collision shape, decoupled from the visual; None opts out"
       },
       {
-        "name": "CollisionGroup"
+        "name": "CollisionGroup",
+        "documentation": "Membership in a named collision group; absent means group 0"
       },
       {
-        "name": "CollisionMatrix"
+        "name": "CollisionMatrix",
+        "documentation": "Which collision groups collide with which; group 0 is Default"
       },
       {
-        "name": "ConsoleAction"
+        "name": "Color"
       },
       {
-        "name": "ConsolePrompt"
+        "name": "ConsoleAction",
+        "documentation": "engine action this console button fires"
       },
       {
-        "name": "ConsoleRowLine"
+        "name": "ConsolePrompt",
+        "documentation": "tag identifying the console command line prompt"
       },
       {
-        "name": "ConsoleRowPrefix"
+        "name": "ConsoleRowLine",
+        "documentation": "tag identifying console row line text child"
+      },
+      {
+        "name": "ConsoleRowPrefix",
+        "documentation": "tag identifying console row prefix child"
       },
       {
         "name": "ContinuousCollision"
       },
       {
-        "name": "CoreMenuAction"
+        "name": "CoreMenuAction",
+        "documentation": "engine action this core Menu button fires; the Name does nothing"
       },
       {
-        "name": "CoreMenuPage"
+        "name": "CoreMenuPage",
+        "documentation": "page of the core Menu this subtree belongs to"
       },
       {
-        "name": "CoreSettingBind"
+        "name": "CoreSettingBind",
+        "documentation": "device setting this core Menu widget shows or steps"
       },
       {
-        "name": "Decal"
+        "name": "CsgCombiner",
+        "documentation": "CSG node: combines the parts below it into one shape"
       },
       {
-        "name": "DirectionalLight"
+        "name": "CsgNegative",
+        "documentation": "Cuts the union this part or union is in; draws as a ghost and does not collide outside a union"
       },
       {
-        "name": "DisplayName"
+        "name": "Decal",
+        "documentation": "An image on one face of the parent entity, held as a child entity. Its own Color tints and Transparency fades it"
+      },
+      {
+        "name": "Detached",
+        "documentation": "Kept in the scene tree for undo; no body, no draw, and skipped by World.Query until it comes back"
+      },
+      {
+        "name": "DirectionalLight",
+        "documentation": "Sun light. Rotation aims it; the first one lights the world"
+      },
+      {
+        "name": "DisplayName",
+        "documentation": "Account display name shown on nametags and the leaderboard"
       },
       {
         "name": "DynamicMesh"
@@ -154,25 +261,68 @@
         "name": "Exposure"
       },
       {
-        "name": "Fog"
+        "name": "FloorInfo",
+        "documentation": "Ground contact state computed by the character floor probe"
+      },
+      {
+        "name": "Fog",
+        "documentation": "Fades objects into the fog color with distance from the camera; the sky stays clear"
+      },
+      {
+        "name": "Gravity"
+      },
+      {
+        "name": "Handles",
+        "documentation": "3D drag handles drawn on a target entity"
       },
       {
         "name": "Health"
       },
       {
-        "name": "HingeJoint"
+        "name": "Hearing",
+        "documentation": "Receives emitted sounds within radius * sensitivity"
+      },
+      {
+        "name": "HearingSense",
+        "documentation": "Receives acoustic stimuli within radius * loudness * sensitivity"
+      },
+      {
+        "name": "HingeJoint",
+        "documentation": "Groups two rigid bodies together, constraining them to move like connected by a hinge"
       },
       {
         "name": "HumanoidState"
       },
       {
-        "name": "Identity"
+        "name": "Identity",
+        "documentation": "Session fact on the character root; distinct from Name"
+      },
+      {
+        "name": "InputAction",
+        "documentation": "A game action that its bindings press and release"
+      },
+      {
+        "name": "InputActionDrive",
+        "documentation": "The character control an InputAction drives"
+      },
+      {
+        "name": "InputBinding",
+        "documentation": "One key, gamepad button or UI button for its parent InputAction"
+      },
+      {
+        "name": "InputBindingKeybind",
+        "documentation": "The player keybind an InputBinding follows"
+      },
+      {
+        "name": "InputContext",
+        "documentation": "A group of input actions that turns on and off together"
       },
       {
         "name": "Invulnerable"
       },
       {
-        "name": "Kinematic"
+        "name": "Kinematic",
+        "documentation": "Kinematic motion policy for a simulated physics body"
       },
       {
         "name": "LastHit"
@@ -181,19 +331,34 @@
         "name": "LensFlare"
       },
       {
-        "name": "Lifetime"
+        "name": "Lifetime",
+        "documentation": "Countdown to destruction; the server, or the client that made the entity, subtracts the tick time and deletes the entity at zero"
       },
       {
-        "name": "Light"
+        "name": "Light",
+        "documentation": "Local point light. A SpotCone on the entity makes it a spot light"
       },
       {
-        "name": "LightShadowOff"
+        "name": "LightShadowOff",
+        "documentation": "The light casts no shadow. Absence means it casts"
       },
       {
-        "name": "LimbAttachment"
+        "name": "LimbAttachment",
+        "documentation": "Joint frames; rewritten from the rig asset at attach"
+      },
+      {
+        "name": "LimbPose",
+        "documentation": "Turns this body part on top of the animated pose"
+      },
+      {
+        "name": "LocalSpin",
+        "documentation": "Parent-relative angular velocity in deg/s in the offset parent's frame"
       },
       {
         "name": "LocalTransform"
+      },
+      {
+        "name": "LocalTransparency"
       },
       {
         "name": "Locked"
@@ -202,22 +367,206 @@
         "name": "Locomotion"
       },
       {
+        "name": "MenuNode"
+      },
+      {
+        "name": "MenuRow"
+      },
+      {
         "name": "Mesh"
       },
       {
-        "name": "MultiJump"
+        "name": "MultiJump",
+        "documentation": "The character jumps again in the air each time jump is pressed, up to Max Jumps before it lands"
       },
       {
         "name": "Name"
       },
       {
-        "name": "NoContactFriction"
+        "name": "NavigationSettings"
       },
       {
-        "name": "PanoramaSky"
+        "name": "NoContactFriction",
+        "documentation": "Zero contact friction while present; the FSM holds it during GettingUp"
       },
       {
-        "name": "PhysicalSurfaceOverride"
+        "name": "OrthographicLens"
+      },
+      {
+        "name": "Overhead",
+        "documentation": "The Billboard rides the top of the character's Head and heads its overhead column"
+      },
+      {
+        "name": "OverheadStack",
+        "documentation": "Seats this UIBillboard in its character's overhead column instead of at its units offset"
+      },
+      {
+        "name": "PanoramaSky",
+        "documentation": "Sky drawn from one equirectangular or cube texture"
+      },
+      {
+        "name": "ParticleAttractors",
+        "documentation": "Lets ParticleAttractorSphere entities pull live particles"
+      },
+      {
+        "name": "ParticleAttractorSphere",
+        "documentation": "A ball around the entity's Position that pulls live particles"
+      },
+      {
+        "name": "ParticleColliderPlane",
+        "documentation": "A plane through the entity's Position, facing its up axis, that particles bounce off"
+      },
+      {
+        "name": "ParticleCollision",
+        "documentation": "Bounces live particles off ParticleColliderPlane entities"
+      },
+      {
+        "name": "ParticleColorRamp",
+        "documentation": "Colors and fades each particle over its life"
+      },
+      {
+        "name": "ParticleCurlNoise",
+        "documentation": "Stirs live particles through a divergence-free noise field"
+      },
+      {
+        "name": "ParticleDepthCollision",
+        "documentation": "Bounces live particles off the scene each player sees"
+      },
+      {
+        "name": "ParticleDrag",
+        "documentation": "Slows live particles down"
+      },
+      {
+        "name": "ParticleEffect",
+        "documentation": "Groups the emitters below it under one seed and clock; an entity of its own, parented to a part"
+      },
+      {
+        "name": "ParticleEmitter",
+        "documentation": "Makes its entity a particle emitter; spawn, shape, force and render components on the same entity shape its particles"
+      },
+      {
+        "name": "ParticleFlipbook",
+        "documentation": "Plays the sprite texture as a grid of animation frames"
+      },
+      {
+        "name": "ParticleGravity",
+        "documentation": "Pulls live particles down with a scaled gravity and adds a fixed acceleration"
+      },
+      {
+        "name": "ParticleKillOnContact",
+        "documentation": "Kills a particle after a number of collisions"
+      },
+      {
+        "name": "ParticleLight",
+        "documentation": "Lets some particles light the scene around them"
+      },
+      {
+        "name": "ParticleLit",
+        "documentation": "Shades the particles by the lights around them"
+      },
+      {
+        "name": "ParticleOnCollision",
+        "documentation": "Spawns particles where the Source emitter's particles hit something"
+      },
+      {
+        "name": "ParticleOnDeath",
+        "documentation": "Spawns particles where the Source emitter's particles die"
+      },
+      {
+        "name": "ParticleRibbon",
+        "documentation": "Draws a strip through the particles of each trail"
+      },
+      {
+        "name": "ParticleRotation",
+        "documentation": "Gives each new particle a starting rotation and spin"
+      },
+      {
+        "name": "ParticleShapeBox",
+        "documentation": "Spawns particles in a box; an emitter holds one shape"
+      },
+      {
+        "name": "ParticleShapeCylinder",
+        "documentation": "Spawns particles in a cylinder; an emitter holds one shape"
+      },
+      {
+        "name": "ParticleShapeSphere",
+        "documentation": "Spawns particles in a ball; an emitter holds one shape"
+      },
+      {
+        "name": "ParticleSizeCurve",
+        "documentation": "Grows or shrinks each particle over its life"
+      },
+      {
+        "name": "ParticleSpawnBurst",
+        "documentation": "Spawns a burst of particles every Interval seconds"
+      },
+      {
+        "name": "ParticleSpawnDistance",
+        "documentation": "Spawns particles along the path the emitter moves"
+      },
+      {
+        "name": "ParticleSpawnOnce",
+        "documentation": "Spawns one burst when the effect starts playing"
+      },
+      {
+        "name": "ParticleSpawnRate",
+        "documentation": "Spawns a steady stream of particles while the effect plays"
+      },
+      {
+        "name": "ParticleSprite",
+        "documentation": "Draws each particle as a textured quad"
+      },
+      {
+        "name": "ParticleStretch",
+        "documentation": "Stretches fast particles along their velocity"
+      },
+      {
+        "name": "ParticleTrail",
+        "documentation": "Each particle of the Source emitter drops these behind it as it moves"
+      },
+      {
+        "name": "ParticleVelocityCone",
+        "documentation": "Launches each new particle inside a cone"
+      },
+      {
+        "name": "ParticleVortex",
+        "documentation": "Swings live particles around an axis through the emitter"
+      },
+      {
+        "name": "ParticleWind",
+        "documentation": "Pulls live particles toward the velocity of the air"
+      },
+      {
+        "name": "PathFollowActive",
+        "documentation": "Steers the character along PathWaypoints while present"
+      },
+      {
+        "name": "PathFollower",
+        "documentation": "Steers a character along a computed waypoint path"
+      },
+      {
+        "name": "PathFollowerConfig",
+        "documentation": "Saved path-following tuning for a character"
+      },
+      {
+        "name": "PbrMaterial",
+        "documentation": "Per-mesh PBR texture overrides; a zero slot means no override"
+      },
+      {
+        "name": "PerceptionTarget",
+        "documentation": "Marks an entity so VisionCone queries can sense it"
+      },
+      {
+        "name": "PhysicalSurfaceOverride",
+        "documentation": "Overrides the material's density (mass), friction and restitution on this entity"
+      },
+      {
+        "name": "Pivot",
+        "documentation": "The point a group or folder moves and turns its members about; the members keep their own world poses"
+      },
+      {
+        "name": "PlanetGround",
+        "documentation": "Opaque horizon and planet ground below the atmosphere"
       },
       {
         "name": "PlatformAvatarConfig"
@@ -229,28 +578,61 @@
         "name": "Player"
       },
       {
+        "name": "PlayerListBoard"
+      },
+      {
+        "name": "PlayerListState"
+      },
+      {
+        "name": "PlayerListStats"
+      },
+      {
+        "name": "PlayerListTeams"
+      },
+      {
+        "name": "PlayerSpawner"
+      },
+      {
+        "name": "PoseWeight",
+        "documentation": "Scales every LimbPose on this character"
+      },
+      {
         "name": "Position"
       },
       {
         "name": "PrefabAnchor"
       },
       {
-        "name": "PrefabInstance"
+        "name": "PrefabInstance",
+        "documentation": "Names the prefab this entity instantiates; saving a prefab stores the reference instead of the expanded subtree"
       },
       {
         "name": "PrefabNodeId"
       },
       {
-        "name": "RenderDisabled"
+        "name": "RenderDisabled",
+        "documentation": "No render slot; physics, replication, and raycasts untouched"
+      },
+      {
+        "name": "RenderMask"
       },
       {
         "name": "RigidBody"
       },
       {
-        "name": "RootMotion"
+        "name": "RootMotion",
+        "documentation": "Applies root bone animation translation to character movement, modeling Unity Animator.applyRootMotion"
+      },
+      {
+        "name": "RootMotionDelta",
+        "documentation": "Per-tick root bone planar displacement"
       },
       {
         "name": "RopeConstraint"
+      },
+      {
+        "name": "RopeJoint",
+        "documentation": "Keeps the connected object no further than Distance away; it can move closer"
       },
       {
         "name": "Rotation"
@@ -265,34 +647,54 @@
         "name": "ScriptRef"
       },
       {
-        "name": "Seat"
+        "name": "Seat",
+        "documentation": "A character that lands on this entity sits on it and stays there until it jumps"
       },
       {
-        "name": "SessionOwner"
+        "name": "SensorEnvelope",
+        "documentation": "A box around the body, larger than its bounds by Padding, that fires Touched on the server when a body enters it"
       },
       {
-        "name": "ShadowOff"
+        "name": "SessionOwner",
+        "documentation": "The user a character answers to; set by the session binding"
       },
       {
-        "name": "Shape"
+        "name": "ShadowOff",
+        "documentation": "No shadow from this entity; the shadow passes skip it"
       },
       {
-        "name": "SixSidedSky"
+        "name": "Shape",
+        "documentation": "Entity shape identity as a value"
       },
       {
-        "name": "Sound"
+        "name": "SixSidedSky",
+        "documentation": "Sky drawn from six square textures, one per cube face"
       },
       {
-        "name": "SoundAttenuation"
+        "name": "Size"
       },
       {
-        "name": "SoundBus"
+        "name": "Sound",
+        "documentation": "Plays an audio asset either 2D or positioned in 3D space"
       },
       {
-        "name": "SoundCone"
+        "name": "SoundAttenuation",
+        "documentation": "Distance attenuation settings for 3D positional audio"
+      },
+      {
+        "name": "SoundBus",
+        "documentation": "Routes audio playback to a specific mix bus"
+      },
+      {
+        "name": "SoundCone",
+        "documentation": "Directional cone a 3D sound radiates along its Front face"
       },
       {
         "name": "SoundConfig"
+      },
+      {
+        "name": "SoundLoading",
+        "documentation": "Present while a requested Sound clip is resolving or decoding"
       },
       {
         "name": "SoundLooped"
@@ -304,19 +706,28 @@
         "name": "SoundPlaying"
       },
       {
-        "name": "SoundPolyphony"
+        "name": "SoundPolyphony",
+        "documentation": "Caps concurrent voice playback for this sound"
       },
       {
         "name": "SpawnPoint"
       },
       {
-        "name": "SpotCone"
+        "name": "SpotCone",
+        "documentation": "Cone half-angles in radians. Presence makes the Light a spot light"
       },
       {
         "name": "StableId"
       },
       {
+        "name": "SteerInput"
+      },
+      {
         "name": "StreamingConfig"
+      },
+      {
+        "name": "SunDisk",
+        "documentation": "Shows the Sun as a disk in the Atmosphere sky; Scale multiplies its size"
       },
       {
         "name": "SurfaceAppearance"
@@ -325,343 +736,614 @@
         "name": "SurfaceMaterial"
       },
       {
+        "name": "SurfaceView",
+        "documentation": "Shows a camera, a portal or a mirror on one face of the parent part, held as a child entity or on the part itself"
+      },
+      {
+        "name": "Suspension",
+        "documentation": "Makes this entity a wheel of its target entity: a ray from the Suspension Hardpoint finds the ground, and a spring and damper push the target up there"
+      },
+      {
         "name": "SuspensionConfig"
       },
       {
-        "name": "SwingTwistJoint"
+        "name": "SwingTwistJoint",
+        "documentation": "Swing-twist joint limit between this entity's body and its target (or ECS parent for rig limbs)"
       },
       {
-        "name": "TargetYaw"
+        "name": "TargetYaw",
+        "documentation": "Target yaw angle in radians"
       },
       {
         "name": "Team"
       },
       {
-        "name": "TextMenuItem"
+        "name": "TeamInfo"
       },
       {
-        "name": "Timer"
+        "name": "TextMenuItem",
+        "documentation": "edit this text context menu item runs on the focused text box"
       },
       {
-        "name": "TimerAutostart"
+        "name": "Timer",
+        "documentation": "A countdown timer; it fires Timeout when it reaches the end of its Wait Time"
       },
       {
-        "name": "TimerOneShot"
+        "name": "TimerAutostart",
+        "documentation": "The timer starts when the entity enters the world"
       },
       {
-        "name": "TimerPaused"
+        "name": "TimerOneShot",
+        "documentation": "The timer stops after reaching the end; without the component it restarts"
+      },
+      {
+        "name": "TimerPaused",
+        "documentation": "The timer does not count down while it is paused"
+      },
+      {
+        "name": "TimerRunning",
+        "documentation": "Counts down Timer each update tick while present"
+      },
+      {
+        "name": "Tire",
+        "documentation": "Makes this entity a wheel whose grip peaks at a small slip and falls as it spins, locks or slides; it rolls about its WheelJoint axle or local Y axis"
       },
       {
         "name": "TirePatchConfig"
       },
       {
-        "name": "Transient"
+        "name": "Transient",
+        "documentation": "Marks a session-only entity omitted when saving the place"
       },
       {
         "name": "Transparency"
       },
       {
-        "name": "Trigger"
+        "name": "Trigger",
+        "documentation": "Other entities and characters pass through this entity and fire its Touched and TouchEnded signals"
       },
       {
-        "name": "UIArrowButton"
+        "name": "TurnRequest",
+        "documentation": "Facing yaw in radians that the character turns toward while present"
       },
       {
-        "name": "UIBusyBar"
+        "name": "TurnSnap",
+        "documentation": "Snaps character facing to TurnRequest.Yaw while present"
       },
       {
-        "name": "UICheckbox"
+        "name": "UIArrowButton",
+        "documentation": "A button that draws a filled arrow in its text color"
       },
       {
-        "name": "UIChecked"
+        "name": "UIBillboard"
+      },
+      {
+        "name": "UIBorder",
+        "documentation": "Border line around the plate of this Gui"
+      },
+      {
+        "name": "UIBusyBar",
+        "documentation": "Sweeps a segment across the bar for work of unknown length; the client draws it, no script runs"
+      },
+      {
+        "name": "UIButton",
+        "documentation": "Opts into hit-testing and click/press events"
+      },
+      {
+        "name": "UICheckbox",
+        "documentation": "A square box that shows a check mark while checked"
+      },
+      {
+        "name": "UIChecked",
+        "documentation": "The box shows its check mark"
       },
       {
         "name": "UIClickable"
       },
       {
-        "name": "UIClips"
+        "name": "UIClips",
+        "documentation": "Scissors the descendants to this entity's rect"
       },
       {
-        "name": "UIColorButton"
+        "name": "UIColorButton",
+        "documentation": "Draws a color swatch with a checkerboard under its alpha"
       },
       {
-        "name": "UIColorPicker"
+        "name": "UIColorPicker",
+        "documentation": "A saturation and value square beside a hue bar"
       },
       {
-        "name": "UIColorPickerState"
+        "name": "UIColorPickerState",
+        "documentation": "The color a picker holds; a drag writes these three numbers and never the style"
       },
       {
-        "name": "UIColumnWidths"
+        "name": "UIColumnWidths",
+        "documentation": "Gives each of the first 16 grid columns its own width"
       },
       {
-        "name": "UIConsoleText"
+        "name": "UIConsoleText",
+        "documentation": "resolved console text sequence and part"
       },
       {
-        "name": "UICorner"
+        "name": "UICorner",
+        "documentation": "Rounds the corners of the plate and the stroke"
       },
       {
-        "name": "UIDialog"
+        "name": "UICornerRadii",
+        "documentation": "Rounds each corner of the plate and the stroke on its own; all zero leaves UICorner in charge"
       },
       {
-        "name": "UIDisabled"
+        "name": "UICursor",
+        "documentation": "Picks the cursor shape shown over the element"
       },
       {
-        "name": "UIDropdown"
+        "name": "UIDialog",
+        "documentation": "Asks the player to confirm or cancel; dims the screen behind it and centers it in its parent"
       },
       {
-        "name": "UIFitColumns"
+        "name": "UIDisabled",
+        "documentation": "Draws the control dim and refuses the pointer and the key; absent means usable"
       },
       {
-        "name": "UIFloatSlider"
+        "name": "UIDock",
+        "documentation": "Draws a spawned prefab's UI root in this element's box and order; without one the element draws as itself"
       },
       {
-        "name": "UIFloatSliderValue"
+        "name": "UIDropdown",
+        "documentation": "A button that shows the selected option and opens a list of every option below itself"
       },
       {
-        "name": "UIFoldable"
+        "name": "UIFillColumns",
+        "documentation": "Lays as many cells across as the grid width holds"
+      },
+      {
+        "name": "UIFitColumns",
+        "documentation": "Sizes each grid column to its widest cell"
+      },
+      {
+        "name": "UIFloating",
+        "documentation": "Takes the element out of its parent's list or grid: it sits at its own position and adds nothing to the parent's size"
+      },
+      {
+        "name": "UIFloatSlider",
+        "documentation": "A slider whose value moves freely from Min to Max"
+      },
+      {
+        "name": "UIFloatSliderValue",
+        "documentation": "The value a float slider holds; a drag writes these four bytes and never the range"
+      },
+      {
+        "name": "UIFoldable",
+        "documentation": "A section the player folds by its header strip; folded it hides its children"
       },
       {
         "name": "UIFrame"
       },
       {
-        "name": "UIFreezeRows"
+        "name": "UIFreezeRows",
+        "documentation": "Pins the top lines of a scrolling grid, as a table header"
       },
       {
-        "name": "UIGraph"
+        "name": "UIGradient",
+        "documentation": "Fades the plate of this Gui from one color to another"
       },
       {
-        "name": "UIGraphConfig"
+        "name": "UIGraph",
+        "documentation": "Container that pans and zooms child nodes and connects ports with wires"
       },
       {
-        "name": "UIGraphLink"
+        "name": "UIGraphConfig",
+        "documentation": "Input limits and step for a node graph view"
       },
       {
-        "name": "UIGraphPort"
+        "name": "UIGraphLink",
+        "documentation": "Connects two ports in a UIGraph with a bezier wire"
       },
       {
-        "name": "UIGridLayout"
+        "name": "UIGraphPort",
+        "documentation": "Marks a UI element as a connectable node graph port"
       },
       {
-        "name": "UIHeaderCell"
+        "name": "UIGridLayout",
+        "documentation": "Steps the children through uniform cells and owns their position and size"
       },
       {
-        "name": "UIHidden"
+        "name": "UIGroupOpacity",
+        "documentation": "Fades the element and its subtree as one group"
       },
       {
-        "name": "UIIcon"
+        "name": "UIHeaderCell",
+        "documentation": "Draws the grid cell as a column header with a sort arrow; a click sorts by its column"
       },
       {
-        "name": "UIImage"
+        "name": "UIHidden",
+        "documentation": "Hides the entity and its subtree; the renderer skips it"
       },
       {
-        "name": "UIImageStates"
+        "name": "UIHitSlop",
+        "documentation": "Grows the area that takes the pointer past the drawn rect, side by side"
       },
       {
-        "name": "UIItemList"
+        "name": "UIIcon",
+        "documentation": "Places an icon beside a caption on one entity"
       },
       {
-        "name": "UIItemListState"
+        "name": "UIImage",
+        "documentation": "Draws a texture inside the rect of this element"
       },
       {
-        "name": "UIJoystick"
+        "name": "UIImageScale",
+        "documentation": "Slices, tiles, fits or crops the image of this element, or shows one sprite of a sheet"
       },
       {
-        "name": "UIJoystickState"
+        "name": "UIImageStates",
+        "documentation": "Swaps the image of a button on hover, press and disable"
       },
       {
-        "name": "UILinkButton"
+        "name": "UIInsetSource",
+        "documentation": "Reserves this core UI element's box against a screen edge for elements that lay out with ScreenInsets"
       },
       {
-        "name": "UIListClipper"
+        "name": "UIItemList",
+        "documentation": "Lets the player pick one child with a click or the arrow keys and highlights it"
       },
       {
-        "name": "UIListLayout"
+        "name": "UIItemListState",
+        "documentation": "The child a list holds picked; a pick writes these two bytes and never the style"
       },
       {
-        "name": "UIListStripe"
+        "name": "UIJoystick",
+        "documentation": "A thumbstick the player drags; the state component has the direction"
       },
       {
-        "name": "UIMenu"
+        "name": "UIJoystickState",
+        "documentation": "Where a thumbstick points; a drag writes these bytes and never the style"
       },
       {
-        "name": "UIMenuCheck"
+        "name": "UILineHeight",
+        "documentation": "Spaces the lines of a text, half the extra above and half below each line"
       },
       {
-        "name": "UIMenuOpen"
+        "name": "UILinkButton",
+        "documentation": "Underlines the text of this element and opens the address in the browser when the player clicks it"
       },
       {
-        "name": "UIMenuRadio"
+        "name": "UIListClipper",
+        "documentation": "Makes the children of a scrolling frame a pool the engine binds to the rows in view"
       },
       {
-        "name": "UIMultiSelect"
+        "name": "UIListLayout",
+        "documentation": "Stacks the children and owns their position, anchor, and the scroll canvas height; child size stays authored"
       },
       {
-        "name": "UINumberField"
+        "name": "UIListStripe",
+        "documentation": "Tints every other row of this list or grid, counted in the order the layout places them"
       },
       {
-        "name": "UINumberValue"
+        "name": "UIMenu",
+        "documentation": "Opens the children as a menu panel at this element"
       },
       {
-        "name": "UIOrder"
+        "name": "UIMenuCheck",
+        "documentation": "A checkable item in a menu panel"
       },
       {
-        "name": "UIPlot"
+        "name": "UIMenuOpen",
+        "documentation": "The menu panel of this element is open"
       },
       {
-        "name": "UIPopup"
+        "name": "UIMenuRadio",
+        "documentation": "A radio item in a menu panel"
       },
       {
-        "name": "UIPopupOpen"
+        "name": "UIMultiSelect",
+        "documentation": "Lets the user select multiple children in layout order"
       },
       {
-        "name": "UIProgressBar"
+        "name": "UINotch"
       },
       {
-        "name": "UIProgressValue"
+        "name": "UINumberField",
+        "documentation": "Turns the text input into a number box that clamps, steps on the arrow keys, and scrubs on a drag"
       },
       {
-        "name": "UIRadialFill"
+        "name": "UINumberValue",
+        "documentation": "The number a number box holds; a drag writes these four bytes and never the limits"
       },
       {
-        "name": "UIRadioButton"
+        "name": "UIOrder",
+        "documentation": "Draw and list order among siblings"
       },
       {
-        "name": "UIRadioGroup"
+        "name": "UIPanel",
+        "documentation": "Filled rectangle background; the plate behind every Gui"
       },
       {
-        "name": "UIRadioSelected"
+        "name": "UIPlaceholderColor",
+        "documentation": "Colors a text box's placeholder; without it the placeholder draws dimmed gray"
       },
       {
-        "name": "UIRect"
+        "name": "UIPlot",
+        "documentation": "Draws the newest samples as a line or bar graph"
       },
       {
-        "name": "UIRepeat"
+        "name": "UIPopup",
+        "documentation": "Shows this element over every other one at its parent rect while it holds UIPopupOpen"
       },
       {
-        "name": "UIResizableColumns"
+        "name": "UIPopupOpen",
+        "documentation": "The popup is open; a press outside it closes it"
       },
       {
-        "name": "UIRoot"
+        "name": "UIProgressBar",
+        "documentation": "Draws a track and a fill up to the progress; the player cannot drag it"
       },
       {
-        "name": "UIScrollBar"
+        "name": "UIProgressValue",
+        "documentation": "The progress a progress bar shows; a change writes these four bytes and never the colors"
       },
       {
-        "name": "UIScrollBarValue"
+        "name": "UIRadialFill",
+        "documentation": "Shows the image of this element up to an angle"
       },
       {
-        "name": "UIScrollFollowing"
+        "name": "UIRadioButton",
+        "documentation": "A circle that shows a dot while selected; one radio of a group is selected at a time"
+      },
+      {
+        "name": "UIRadioGroup",
+        "documentation": "Radios with the same group number select one at a time"
+      },
+      {
+        "name": "UIRadioSelected",
+        "documentation": "The radio shows its dot; selecting it clears the rest of its group"
+      },
+      {
+        "name": "UIRect",
+        "documentation": "Screen-space rectangle; scale is a parent fraction, offset pixels"
+      },
+      {
+        "name": "UIRepeat",
+        "documentation": "Fires Activated on press and again while the press holds"
+      },
+      {
+        "name": "UIResizableColumns",
+        "documentation": "Lets the player drag the border between two grid columns to resize them"
+      },
+      {
+        "name": "UIRichText",
+        "documentation": "Draws the text's <b>, <i> and <font> markup as styled runs; markup that does not parse draws as written"
+      },
+      {
+        "name": "UIRoot",
+        "documentation": "ScreenGui: top-level entity whose descendants form one overlay"
+      },
+      {
+        "name": "UIScreenInsets",
+        "documentation": "Lays the element out in the screen rect minus the core UI's reserved edges instead of its parent's box"
+      },
+      {
+        "name": "UIScrollBar",
+        "documentation": "Draws a scroll bar whose thumb the player drags from Min to Max minus Page"
+      },
+      {
+        "name": "UIScrollBarThickness",
+        "documentation": "Sizes or hides the bar of a scrolling frame"
+      },
+      {
+        "name": "UIScrollBarValue",
+        "documentation": "The value a scroll bar holds; a drag writes these four bytes and never the range"
+      },
+      {
+        "name": "UIScrollFollowing",
+        "documentation": "Keeps a scrolling frame at its end as the canvas grows"
+      },
+      {
+        "name": "UIScrollFrame",
+        "documentation": "Clips the children and moves them with the wheel; a zero canvas takes the extent of a vertical list layout"
       },
       {
         "name": "UIScrollingFrame"
       },
       {
-        "name": "UISearchBox"
+        "name": "UISearchBox",
+        "documentation": "Turns the text input into a search box with a clear button; Enter sets Text"
       },
       {
-        "name": "UISelected"
+        "name": "UISelected",
+        "documentation": "Marks a child element selected"
       },
       {
-        "name": "UISeparator"
+        "name": "UISelectionGroup",
+        "documentation": "Confines directional gamepad and keyboard selection to its descendants"
       },
       {
-        "name": "UIShortcut"
+        "name": "UISelectionRingOff",
+        "documentation": "Draws no ring round the element while it is selected; the element draws its own selected look"
       },
       {
-        "name": "UISlider"
+        "name": "UISeparator",
+        "documentation": "A divider line across the element, with an optional label"
       },
       {
-        "name": "UISliderArt"
+        "name": "UIShadeFill",
+        "documentation": "Shades the fill of a button under the pointer even when it shows no text or image"
       },
       {
-        "name": "UISliderFormat"
+        "name": "UIShortcut",
+        "documentation": "The key label of a menu item as an interned name id"
       },
       {
-        "name": "UISliderRange"
+        "name": "UISlider",
+        "documentation": "A stepped track the player drags; the value is a place in a list, never a free number"
       },
       {
-        "name": "UISliderState"
+        "name": "UISliderArt",
+        "documentation": "Paints the track, the fill and the thumb of the slider with textures"
       },
       {
-        "name": "UISliderTicks"
+        "name": "UISliderFormat",
+        "documentation": "Draws the slider value over the track in this format"
+      },
+      {
+        "name": "UISliderRange",
+        "documentation": "Adds an upper thumb, so the slider picks a low and a high place"
+      },
+      {
+        "name": "UISliderState",
+        "documentation": "The place a slider holds; a drag writes these two bytes and never the style"
+      },
+      {
+        "name": "UISliderTicks",
+        "documentation": "Draws a notch across the track at every step, under the thumb"
       },
       {
         "name": "UIStroke"
       },
       {
-        "name": "UISurface"
+        "name": "UISurface",
+        "documentation": "Canvas on an entity face for 2D UI elements"
       },
       {
-        "name": "UISurfaceAlwaysOnTop"
+        "name": "UISurfaceAlwaysOnTop",
+        "documentation": "The UISurface draws over entities in front instead of behind them"
       },
       {
-        "name": "UITableBorders"
+        "name": "UITableBorders",
+        "documentation": "Draws lines between the columns and rows of this grid"
       },
       {
-        "name": "UITableHeader"
+        "name": "UITableHeader",
+        "documentation": "Holds the sort column and direction a click on a header cell of this grid steps"
       },
       {
-        "name": "UITabs"
+        "name": "UITabs",
+        "documentation": "Shows one child page and draws a strip of clickable tabs"
       },
       {
-        "name": "UITextInput"
+        "name": "UITail"
       },
       {
-        "name": "UITextSource"
+        "name": "UITextInput",
+        "documentation": "Editable text input; cursor and focus state stay client-side"
       },
       {
-        "name": "UITextStyle"
+        "name": "UITextSource",
+        "documentation": "The authored text as an interned name id"
       },
       {
-        "name": "UITextWrapped"
+        "name": "UITextStyle",
+        "documentation": "Text style, including horizontal and vertical alignment"
       },
       {
-        "name": "UIToggle"
+        "name": "UITextTruncate",
+        "documentation": "Ends a line of text that runs past the element with an ellipsis"
       },
       {
-        "name": "UIToggleArt"
+        "name": "UITextWrapped",
+        "documentation": "Breaks the text into lines at the width of the rect"
       },
       {
-        "name": "UIToggleButton"
+        "name": "UIToggle",
+        "documentation": "A two-state switch with a pill track and a round knob"
       },
       {
-        "name": "UIToggleMixed"
+        "name": "UIToggleArt",
+        "documentation": "Skins the track and knob of a switch with textures"
       },
       {
-        "name": "UIToggleOn"
+        "name": "UIToggleButton",
+        "documentation": "A click latches the button pressed; the next click releases it"
       },
       {
-        "name": "UITreeFolded"
+        "name": "UIToggleMixed",
+        "documentation": "The knob rests halfway for a group that is partly on"
       },
       {
-        "name": "UITreeView"
+        "name": "UIToggleOn",
+        "documentation": "The switch is in the on position"
       },
       {
-        "name": "UIVectorField"
+        "name": "UIToggleTarget",
+        "documentation": "A click shows or hides a spawned prefab's UI root; the button reads on while that root is shown"
       },
       {
-        "name": "UIVectorValue"
+        "name": "UITransform",
+        "documentation": "Turns and scales the element and its children after layout; the pointer follows the turned shape"
       },
       {
-        "name": "UIWindow"
+        "name": "UITreeFolded",
+        "documentation": "Hides the children of this tree item or foldable section; absent shows them"
       },
       {
-        "name": "UvTransform"
+        "name": "UITreeView",
+        "documentation": "Lays out the descendants as an indented tree the player folds; the UIItemListState component has the pick"
+      },
+      {
+        "name": "UIUnselectable",
+        "documentation": "The arrow keys and the d-pad pass over the element; the pointer still presses it"
+      },
+      {
+        "name": "UIVectorField",
+        "documentation": "Two or three numbers side by side that the player drags"
+      },
+      {
+        "name": "UIVectorValue",
+        "documentation": "The numbers a vector field holds; a drag writes these twelve bytes and never the style"
+      },
+      {
+        "name": "UIViewport",
+        "documentation": "Draws the world as a camera sees it inside the box of this element"
+      },
+      {
+        "name": "UIWindow",
+        "documentation": "A panel the player moves by its title strip, resizes by its grip and raises with a press"
+      },
+      {
+        "name": "User",
+        "documentation": "Marks a connected player entity"
+      },
+      {
+        "name": "UvTransform",
+        "documentation": "Moves, repeats and turns the textures an entity samples through its mesh UVs, and the image of a Decal. Triplanar and stud materials ignore it"
       },
       {
         "name": "VehicleSeat"
       },
       {
-        "name": "Velocity"
+        "name": "Velocity",
+        "documentation": "Linear velocity in units/s"
       },
       {
         "name": "ViewSource"
       },
       {
-        "name": "Weld"
+        "name": "Vision",
+        "documentation": "Senses VisionTarget entities within a local forward cone"
       },
       {
-        "name": "WeldBreak"
+        "name": "VisionCone",
+        "documentation": "Senses PerceptionTarget entities within a forward cone"
+      },
+      {
+        "name": "VisionPerception",
+        "documentation": "Targets sensed by the entity's VisionCone"
+      },
+      {
+        "name": "VisionTarget",
+        "documentation": "Marks an entity as visible to Vision viewers"
+      },
+      {
+        "name": "Weld",
+        "documentation": "Rigid weld to another entity; the weld system creates the joint and removes this component when the joint breaks"
+      },
+      {
+        "name": "WeldBreak",
+        "documentation": "Reaction force or torque that breaks the weld on this entity; the weld system removes the Weld component past either"
+      },
+      {
+        "name": "WheelJoint",
+        "documentation": "Hangs a wheel from a chassis on a spring, so it spins, bounces and steers"
       },
       {
         "name": "WorldConfig"
@@ -670,7 +1352,8 @@
         "name": "WorldLimits"
       },
       {
-        "name": "Worn"
+        "name": "Worn",
+        "documentation": "Session fact on an accessory root a character wears"
       }
     ],
     "prefab": [
