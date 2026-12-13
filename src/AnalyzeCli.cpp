@@ -237,6 +237,44 @@ std::unordered_map<std::string, std::string> processDefinitionsFilePaths(const a
     return definitionsFiles;
 }
 
+void configureAnalyzeArguments(argparse::ArgumentParser& program)
+{
+    program.set_assign_chars(":=");
+    program.add_description("Run luau-analyze type checking and linting");
+    program.add_argument("--annotate")
+        .help("output the source file with type annotations after typechecking")
+        .default_value(false)
+        .implicit_value(true);
+    program.add_argument("--timetrace")
+        .help("record compiler time tracing information into trace.json")
+        .default_value(false)
+        .implicit_value(true);
+    program.add_argument("--formatter")
+        .help("output analysis errors in a particular format")
+        .default_value(std::string("default"))
+        .choices("default", "plain", "gnu");
+    program.add_argument("--no-strict-dm-types")
+        .help("disable strict DataModel types in type-checking")
+        .default_value(false)
+        .implicit_value(true);
+    program.add_argument("--sourcemap").help("path to a Rojo-style instance sourcemap to understand the DataModel").metavar("PATH");
+    program.add_argument("--definitions", "--defs")
+        .help("A path to a Luau definitions file to load into the global namespace")
+        .default_value<std::vector<std::string>>({})
+        .append()
+        .metavar("@NAME=PATH");
+    program.add_argument("--ignore")
+        .help("file glob pattern for ignoring error outputs")
+        .default_value<std::vector<std::string>>({})
+        .append()
+        .metavar("GLOB");
+    program.add_argument("--base-luaurc").help("path to a .luaurc file which acts as the base default configuration").metavar("PATH");
+    program.add_argument("--platform").help("platform-specific support features").choices("standard", "roblox", "luduvo");
+    program.add_argument("--settings").help("path to LSP-style settings").metavar("PATH");
+    program.add_argument("--log-level").help("operational log level: Off, Error, Warning, Info, Debug, Verbose");
+    program.add_argument("files").help("files to perform analysis on").remaining();
+}
+
 int startAnalyze(const argparse::ArgumentParser& program)
 {
     ReportFormat format = ReportFormat::Default;

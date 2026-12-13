@@ -69,7 +69,7 @@ TEST_CASE_FIXTURE(Fixture, "color_presentation_uses_simplified_numbers")
 
 TEST_CASE("luduvo_color_bindings_find_builtin_encodings")
 {
-    LuduvoFixture fixture("luduvo_color_bindings");
+    LuduvoFixture fixture("luduvo_color_bindings", LuduvoFixture::Api::Legacy54);
     const Uri uri = fixture.newDocument("colors.client.luau", R"(
 local a = Color3.new(1, 0.5, 0)
 local b = Color3.fromRGB(0, 128, 255)

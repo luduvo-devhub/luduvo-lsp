@@ -825,30 +825,26 @@ TEST_CASE_FIXTURE(Fixture, "skip_self_as_first_parameter_on_method_definitions")
 {
     client->globalConfig.inlayHints.parameterTypes = true;
     auto source = R"(
+        local function consume(_: number) end
         local Class = {}
         function Class:foo(bar)
+            consume(bar)
         end
     )";
 
     auto result = processInlayHint(this, source);
     REQUIRE_EQ(result.size(), 1);
 
-    CHECK_EQ(result[0].position, lsp::Position{2, 30});
-    if (FFlag::LuauSolverV2)
-        CHECK_EQ(labelToString(result[0].label), ": unknown");
-    else
-        CHECK_EQ(labelToString(result[0].label), ": T");
+    CHECK_EQ(result[0].position, lsp::Position{3, 30});
+    CHECK_EQ(labelToString(result[0].label), ": number");
     CHECK_EQ(result[0].kind, lsp::InlayHintKind::Type);
     CHECK_EQ(result[0].tooltip, std::nullopt);
     CHECK_EQ(result[0].paddingLeft, false);
     CHECK_EQ(result[0].paddingRight, false);
 
     REQUIRE(result[0].textEdits.size() == 1);
-    if (FFlag::LuauSolverV2)
-        CHECK_EQ(result[0].textEdits[0].newText, ": unknown");
-    else
-        CHECK_EQ(result[0].textEdits[0].newText, ": T");
-    CHECK_EQ(result[0].textEdits[0].range, lsp::Range{{2, 30}, {2, 30}});
+    CHECK_EQ(result[0].textEdits[0].newText, ": number");
+    CHECK_EQ(result[0].textEdits[0].range, lsp::Range{{3, 30}, {3, 30}});
 }
 
 TEST_CASE_FIXTURE(Fixture, "skip_self_as_first_parameter_on_method_definitions_2")

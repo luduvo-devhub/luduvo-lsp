@@ -265,40 +265,8 @@ int main(int argc, char** argv)
 
     // Analyze arguments
     argparse::ArgumentParser analyze_command("analyze");
-    analyze_command.set_assign_chars(":=");
-    analyze_command.add_description("Run luau-analyze type checking and linting");
     analyze_command.add_parents(parent_parser);
-    analyze_command.add_argument("--annotate")
-        .help("output the source file with type annotations after typechecking")
-        .default_value(false)
-        .implicit_value(true);
-    analyze_command.add_argument("--timetrace")
-        .help("record compiler time tracing information into trace.json")
-        .default_value(false)
-        .implicit_value(true);
-    analyze_command.add_argument("--formatter")
-        .help("output analysis errors in a particular format")
-        .default_value(std::string("default"))
-        .choices("default", "plain", "gnu");
-    analyze_command.add_argument("--no-strict-dm-types")
-        .help("disable strict DataModel types in type-checking")
-        .default_value(false)
-        .implicit_value(true);
-    analyze_command.add_argument("--sourcemap").help("path to a Rojo-style instance sourcemap to understand the DataModel").metavar("PATH");
-    analyze_command.add_argument("--definitions", "--defs")
-        .help("A path to a Luau definitions file to load into the global namespace")
-        .default_value<std::vector<std::string>>({})
-        .append()
-        .metavar("@NAME=PATH");
-    analyze_command.add_argument("--ignore")
-        .help("file glob pattern for ignoring error outputs")
-        .default_value<std::vector<std::string>>({})
-        .append()
-        .metavar("GLOB");
-    analyze_command.add_argument("--base-luaurc").help("path to a .luaurc file which acts as the base default configuration").metavar("PATH");
-    analyze_command.add_argument("--platform").help("platform-specific support features").choices("standard", "roblox", "luduvo");
-    analyze_command.add_argument("--settings").help("path to LSP-style settings").metavar("PATH");
-    analyze_command.add_argument("files").help("files to perform analysis on").remaining();
+    configureAnalyzeArguments(analyze_command);
 
     // Language server arguments
     argparse::ArgumentParser lsp_command("lsp");
@@ -351,7 +319,7 @@ int main(int argc, char** argv)
     program.add_subparser(analyze_command);
     program.add_subparser(lsp_command);
     program.add_subparser(require_graph_command);
-    for (auto* command : {&lsp_command, &analyze_command, &require_graph_command})
+    for (auto* command : {&lsp_command, &require_graph_command})
         command->add_argument("--log-level").help("operational log level: Off, Error, Warning, Info, Debug, Verbose");
     program.add_subparser(contextCli.parser());
 

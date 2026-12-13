@@ -381,18 +381,7 @@ TEST_CASE("analyze_with_settings_definitions_and_sourcemap_reports_type_errors")
     )");
 
     argparse::ArgumentParser program("analyze");
-    program.set_assign_chars(":=");
-    program.add_argument("--annotate").default_value(false).implicit_value(true);
-    program.add_argument("--timetrace").default_value(false).implicit_value(true);
-    program.add_argument("--formatter").default_value(std::string("default")).choices("default", "plain", "gnu");
-    program.add_argument("--no-strict-dm-types").default_value(false).implicit_value(true);
-    program.add_argument("--sourcemap");
-    program.add_argument("--definitions").default_value<std::vector<std::string>>({}).append();
-    program.add_argument("--ignore").default_value<std::vector<std::string>>({}).append();
-    program.add_argument("--base-luaurc");
-    program.add_argument("--platform").choices("standard", "roblox");
-    program.add_argument("--settings");
-    program.add_argument("files").remaining();
+    configureAnalyzeArguments(program);
     program.parse_args({"analyze", "--settings", "settings.json", "--sourcemap", "sourcemap.json", "--platform", "roblox",
         "--definitions:@roblox=" + definitionsPath, "src/Main.luau"});
 

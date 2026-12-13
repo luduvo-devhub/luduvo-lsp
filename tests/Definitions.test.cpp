@@ -1037,7 +1037,7 @@ TEST_CASE("luduvo_definition_conflict_winner_controls_colliding_globals")
 {
     ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
     TempDir temp("luduvo_conflict_winner");
-    const std::string definitions = temp.write_child("custom.d.luau", "declare game: { FromDefinitionFiles: string }\n");
+    const std::string definitions = temp.write_child("custom.d.luau", "declare Physics: { FromDefinitionFiles: string }\n");
 
     for (auto winner : {LuduvoDefinitionConflictWinner::Luduvo, LuduvoDefinitionConflictWinner::DefinitionFiles})
     {
@@ -1046,6 +1046,7 @@ TEST_CASE("luduvo_definition_conflict_winner_controls_colliding_globals")
         auto config = defaultTestClientConfiguration();
         config.platform.type = LSPPlatformConfig::Luduvo;
         config.platform.luduvo.dataDirectory = temp.path();
+        config.platform.luduvo.definitions.scriptApiLevel = 58;
         config.platform.luduvo.definitions.globalPolicy = LuduvoGlobalDefinitionsPolicy::Combine;
         config.platform.luduvo.definitions.conflictWinner = winner;
         client.globalConfig = config;
@@ -1057,12 +1058,12 @@ TEST_CASE("luduvo_definition_conflict_winner_controls_colliding_globals")
 
         const auto environmentScope = workspace.frontend.getEnvironmentScope("LuduvoServer");
         REQUIRE(environmentScope);
-        const auto game = environmentScope->linearSearchForBinding("game", false);
-        REQUIRE(game);
-        const std::string gameType = Luau::toString(game->typeId);
+        const auto physics = environmentScope->linearSearchForBinding("Physics", false);
+        REQUIRE(physics);
+        const std::string physicsType = Luau::toString(physics->typeId);
         const bool luduvoWins = winner == LuduvoDefinitionConflictWinner::Luduvo;
-        CHECK((gameType.find("Animation") != std::string::npos) == luduvoWins);
-        CHECK((gameType.find("FromDefinitionFiles") != std::string::npos) != luduvoWins);
+        CHECK((physicsType.find("Raycast") != std::string::npos) == luduvoWins);
+        CHECK((physicsType.find("FromDefinitionFiles") != std::string::npos) != luduvoWins);
     }
 }
 

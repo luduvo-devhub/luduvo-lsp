@@ -32,4 +32,5 @@ bool analyzeFile(
     WorkspaceFolder& workspace, const std::string& path, ReportFormat format, bool annotate, std::unordered_set<std::string>& reportedModules);
 std::vector<std::string> getFilesToAnalyze(const std::vector<std::string>& paths, WorkspaceFolder* workspace = nullptr);
 void applySettings(const std::string& settingsContents, CliClient& client);
+void configureAnalyzeArguments(argparse::ArgumentParser& program);
 int startAnalyze(const argparse::ArgumentParser& program);

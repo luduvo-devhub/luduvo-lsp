@@ -29,7 +29,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-latest]
+        include:
+          - os: windows-latest
+            server: build/Debug/luduvo-lsp.exe
+          - os: ubuntu-22.04
+            server: build/luduvo-lsp
+          - os: macos-latest
+            server: build/luduvo-lsp
     name: Build Server (${{matrix.os}})
     runs-on: ${{matrix.os}}
     steps:
@@ -42,7 +48,14 @@ jobs:
         run: |
           mkdir build && cd build
           cmake .. -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON -DLSP_STATIC_CRT:BOOL=ON
-          cmake --build . --target Luau.LanguageServer.CLI -j 3
+          cmake --build . --config Debug --target Luau.LanguageServer.CLI -j 3
+
+      - name: Upload native server for extension tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-server-${{ matrix.os }}
+          path: ${{ matrix.server }}
+          if-no-files-found: error
 
   run_tests:
     env:
@@ -225,12 +238,13 @@ jobs:
         working-directory: editors/code
 
   build_extension:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
-            target: darwin-x64
+            target: darwin-arm64
           - os: ubuntu-22.04
             target: linux-x64
           - os: windows-latest
@@ -247,6 +261,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
         working-directory: editors/code
+      - name: Download native server
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-server-${{ matrix.os }}
+          path: build/native-server
+      - name: Stage native server
+        run: node stage-server.mjs
+        working-directory: editors/code
+        env:
+          LUDUVO_LSP_SERVER_PATH: ${{ github.workspace }}/build/native-server/${{ runner.os == 'Windows' && 'luduvo-lsp.exe' || 'luduvo-lsp' }}
       - name: Compile and test extension
         run: xvfb-run -a npm test
         working-directory: editors/code
@@ -258,8 +282,6 @@ jobs:
       - name: Verify VSIX packaging
         run: npm exec -- vsce package --target "${{ matrix.target }}" --out "luduvo-lsp-${{ matrix.target }}.vsix"
         working-directory: editors/code
-        env:
-          LUDUVO_LSP_ALLOW_MISSING_SERVER: "1"
 
   selene:
     name: Run selene

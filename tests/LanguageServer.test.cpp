@@ -129,7 +129,7 @@ TEST_CASE("language_server_uses_luduvo_project_definitions_for_standalone_script
     CHECK(workspace->rootUri == root);
     CHECK(server.findWorkspace(module, false) == workspace);
     CHECK(server.findWorkspace(other, false)->isNullWorkspace());
-    CHECK(workspace->frontend.check(workspace->fileResolver.getModuleName(script)).errors.empty());
+    CHECK(workspace->checkStrict(workspace->fileResolver.getModuleName(script), nullptr).errors.empty());
     server.shutdown();
 }
 
