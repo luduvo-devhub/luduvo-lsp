@@ -48577,6 +48577,26 @@
     "scope": "shared"
   },
   {
+    "name": "GetHandle",
+    "owner": "Entity",
+    "kind": "type_member",
+    "type": "function GetHandle(self, name: string): Entity?",
+    "documentation": "",
+    "directives": [],
+    "read_only": false,
+    "write_scope": null,
+    "surfaces": [
+      "client",
+      "server"
+    ],
+    "documentation_symbols": [
+      "@luduvo/client/globaltype/Entity.GetHandle",
+      "@luduvo/server/globaltype/Entity.GetHandle"
+    ],
+    "learn_more_link": null,
+    "scope": "shared"
+  },
+  {
     "name": "GetOverride",
     "owner": "Entity",
     "kind": "type_member",

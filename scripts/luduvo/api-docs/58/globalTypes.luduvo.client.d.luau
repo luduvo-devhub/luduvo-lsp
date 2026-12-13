@@ -3513,6 +3513,7 @@ declare extern type Entity with
 	function Descendants(self): { Entity }
 	function Find(self, path: string): Entity?
 	function FindDescendant(self, name: string): Entity?
+	function GetHandle(self, name: string): Entity?
 	function WaitFor(self, path: string, seconds: number?): Entity?
 	function IsDescendantOf(self, other: Entity | WorldType): boolean
 	function ToGlobal(self, localPoint: Vector3): Vector3
@@ -4224,6 +4225,7 @@ declare Chat: {
 }
 declare function warn(...: any): ()
 declare self: Entity
+declare handles: { [string]: Entity }
 
 export type AmbientComponent = {
 	read _val: AmbientData,
