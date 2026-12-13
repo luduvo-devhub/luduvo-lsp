@@ -80,9 +80,20 @@ std::string truncateTypeDefinition(std::string_view text, size_t maximumLength)
     const size_t externBegin = text.find(externPrefix);
     if (externBegin == std::string_view::npos || text.size() < 4 || text.substr(text.size() - 4) != "\nend")
     {
-        if (text.substr(0, 9) == "function " || text.find(" where ") != std::string_view::npos)
-            return std::string(text);
         const size_t newline = text.find('\n');
+        if (const size_t where = text.find(" where "); where != std::string_view::npos)
+        {
+            if (text.substr(0, 8) != "declare ")
+                return std::string(text);
+            // Keep the opening of an inline table if it precedes the recursive definitions.
+            constexpr std::string_view omittedFields = "\n    -- ...\n}";
+            const auto opening = text.substr(0, newline);
+            if (newline < where && opening.back() == '{' && visibleLength(opening) + omittedFields.size() <= maximumLength)
+                return std::string(opening) + std::string(omittedFields);
+            return "-- Type definition omitted because it exceeds the hover limit.";
+        }
+        if (text.substr(0, 9) == "function ")
+            return std::string(text);
         if (newline != std::string_view::npos && text.back() == '}')
             return std::string(text.substr(0, newline)) + "\n    -- ...\n}";
 

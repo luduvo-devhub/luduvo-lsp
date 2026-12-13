@@ -215,9 +215,10 @@ DiagnosticReporter::DiagnosticReporter(std::vector<RawFinding>& findings)
 {
 }
 
-void DiagnosticReporter::report(const Luau::Location& location, std::string message)
+void DiagnosticReporter::report(const Luau::Location& location, std::string message,
+    std::optional<lsp::DiagnosticRelatedInformation> related)
 {
-    findings.push_back({location, std::move(message)});
+    findings.push_back({location, std::move(message), std::move(related)});
 }
 } // namespace luduvo::diagnostics
 
@@ -302,7 +303,7 @@ std::vector<LuduvoDiagnostic> collectLuduvoDiagnostics(const LuduvoDiagnosticInp
         else
             analyzeEventSchema(context, reporter, schema->constraint);
         for (RawFinding& finding : findings)
-            diagnostics.push_back({std::string(active.rule.metadata.id), finding.location, std::move(finding.message), active.severity});
+            diagnostics.push_back({std::string(active.rule.metadata.id), finding.location, std::move(finding.message), active.severity, std::move(finding.related)});
     }
     return diagnostics;
 }

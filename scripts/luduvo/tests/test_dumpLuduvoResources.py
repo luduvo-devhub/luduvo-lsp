@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -62,6 +63,66 @@ def component_editor_fixture(name: str, description: str) -> bytes:
         0,
     )
     return bytes(data)
+
+
+def studio_docs_editor_fixture(*, malformed_payload: bool = False) -> bytes:
+    editor = bytearray(component_editor_fixture("Sample", "A component."))
+    text_offset = len(editor)
+    editor.extend(bytes(0x200))
+    pe_offset, optional_size = 0x80, 0xF0
+    struct.pack_into("<H", editor, pe_offset + 6, 2)
+    section_offset = pe_offset + 24 + optional_size + 40
+    editor[section_offset : section_offset + 8] = b".text\0\0\0"
+    struct.pack_into("<IIII", editor, section_offset + 8, 0x200, 0x2000, 0x200, text_offset)
+
+    tree, names, data = 0x700, 0x800, 0x900
+    offsets = {}
+    for name in ("apidocs", "About.md", "Query.md"):
+        encoded = name.encode("utf-16-be")
+        offsets[name] = names - 0x800
+        struct.pack_into(">HI", editor, names, len(name), 0)
+        editor[names + 6 : names + 6 + len(encoded)] = encoded
+        names += 6 + len(encoded)
+
+    summary = b"## Query\nReturns matching entities.\n"
+    payload = struct.pack(">I", len(summary)) + zlib.compress(summary)
+    struct.pack_into(">I", editor, data, len(payload))
+    editor[data + 4 : data + 4 + len(payload)] = payload
+
+    directory = struct.Struct(">IHIIQ")
+    file = struct.Struct(">IHHHIQ")
+    directory.pack_into(editor, tree, 0, 2, 2, 1, 0)
+    directory.pack_into(editor, tree + 22, offsets["apidocs"], 2, 1, 3, 0)
+    file.pack_into(editor, tree + 44, offsets["About.md"], 0, 0, 1, 0xFFFF, 0)
+    file.pack_into(editor, tree + 66, offsets["Query.md"], 1, 0, 1, 0xFFFF if malformed_payload else 0, 0)
+
+    for instruction, (register, target) in enumerate((
+        (b"\x48\x8d\x15", tree),
+        (b"\x4c\x8d\x05", 0x800),
+        (b"\x4c\x8d\x0d", data),
+    )):
+        offset = text_offset + instruction * 7
+        editor[offset : offset + 3] = register
+        displacement = 0x1000 + target - 0x400 - (0x2000 + instruction * 7 + 7)
+        struct.pack_into("<i", editor, offset + 3, displacement)
+    editor[text_offset + 21 : text_offset + 27] = b"\xb9\x03\0\0\0\xe8"
+    return bytes(editor)
+
+
+class StudioDocsTests(unittest.TestCase):
+    def test_reads_zlib_documentation_from_the_embedded_qt_tree(self):
+        from extractLuduvoStudioDocs import extract_studio_docs
+
+        self.assertEqual(
+            {"apidocs/Query.md": "## Query\nReturns matching entities.\n"},
+            extract_studio_docs(studio_docs_editor_fixture()),
+        )
+
+    def test_rejects_a_payload_pointer_outside_the_qt_data_section(self):
+        from extractLuduvoStudioDocs import StudioDocsError, extract_studio_docs
+
+        with self.assertRaisesRegex(StudioDocsError, "outside the editor data section"):
+            extract_studio_docs(studio_docs_editor_fixture(malformed_payload=True))
 
 
 class ResourceCatalogTests(unittest.TestCase):

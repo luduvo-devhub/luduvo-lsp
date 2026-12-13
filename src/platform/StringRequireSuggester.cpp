@@ -97,9 +97,13 @@ std::vector<Luau::RequireAlias> FileRequireNode::getAvailableAliases() const
 
 std::unique_ptr<Luau::RequireNode> StringRequireSuggester::getNode(const Luau::ModuleName& name) const
 {
+    if (!workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("completion.requirePaths"))
+        return nullptr;
+
     if (auto realUri = platform->resolveToRealPath(name))
     {
-        auto config = std::make_shared<const Luau::Config>(configResolver->getConfig(name, workspaceFolder->limits));
+        auto config = std::make_shared<Luau::Config>(configResolver->getConfig(name, workspaceFolder->limits));
+        platform->addRequireAliases(*config);
         return std::make_unique<FileRequireNode>(*realUri, realUri->isDirectory(), workspaceFolder, std::move(config));
     }
 

@@ -90,32 +90,36 @@ std::string quoteSchemaString(std::string_view value)
     }
     return result + '"';
 }
-std::string generateProjectTypes(const ProjectSchemas& project)
+std::string generateProjectTypes(const ProjectSchemas& project, bool legacyEventTables)
 {
     std::string output = std::string(marker) + project.projectId + "\n-- Saved project schemas. Changes are replaced automatically.\n--!strict\n\n";
-    output += "type EventSchemas = {\n";
-    for (const auto& name : eventSchemaNames(project))
-        output += "[" + quoteSchemaString(name) + "]: " + recordType(groupedFields(eventSchemaFields(project, {name}))) + ",\n";
-    output += "}\n\ntype EventKeys = {\n";
-    for (const auto& name : eventSchemaNames(project))
+    if (legacyEventTables)
     {
-        std::string keys;
-        if (hasCompleteEventSchema(project, {name}))
-            for (const auto& field : groupedFields(eventSchemaFields(project, {name})))
-                keys += (keys.empty() ? "" : " | ") + quoteSchemaString(field.first);
-        else
-            keys = "string";
-        output += "[" + quoteSchemaString(name) + "]: " + (keys.empty() ? "never" : keys) + ",\n";
+        output += "type EventSchemas = {\n";
+        for (const auto& name : eventSchemaNames(project))
+            output += "[" + quoteSchemaString(name) + "]: " + recordType(groupedFields(eventSchemaFields(project, {name}))) + ",\n";
+        output += "}\n\ntype EventKeys = {\n";
+        for (const auto& name : eventSchemaNames(project))
+        {
+            std::string keys;
+            if (hasCompleteEventSchema(project, {name}))
+                for (const auto& field : groupedFields(eventSchemaFields(project, {name})))
+                    keys += (keys.empty() ? "" : " | ") + quoteSchemaString(field.first);
+            else
+                keys = "string";
+            output += "[" + quoteSchemaString(name) + "]: " + (keys.empty() ? "never" : keys) + ",\n";
+        }
+        output += "}\n\n";
     }
-    output += "}\n\ntype HandleSchemas = {\n";
+    output += "type HandleSchemas = {\n";
     for (const auto& script : project.scripts)
     {
         const auto relative = std::filesystem::u8path(script.first).lexically_relative(std::filesystem::u8path(project.directory)).generic_u8string();
         output += "[" + quoteSchemaString(relative) + "]: " + recordType(groupedFields(handleSchemaFields(project, script.first))) + ",\n";
     }
-    output += R"(}
-
-type function eventFor(Name: type, Base: type, Column: type, Registry: type): type
+    output += "}\n\n";
+    if (legacyEventTables)
+        output += R"(type function eventFor(Name: type, Base: type, Column: type, Registry: type): type
     local schemas: {type} = {}
     local function select(name: type): boolean
         if name:is("singleton") then
@@ -159,14 +163,17 @@ type function eventFor(Name: type, Base: type, Column: type, Registry: type): ty
     return types.intersectionof(Base, types.newtable(properties))
 end
 
-type function handlesFor(Script: type, Base: type, Registry: type): type
+)";
+    output += R"(type function handlesFor(Script: type, Base: type, Registry: type): type
     if not Script:is("singleton") then return Base end
     local record = Registry:readproperty(Script)
     if not record then return Base end
     return types.intersectionof(Base, record)
 end
 
-type function eventKeys(Name: type, Registry: type): type
+)";
+    if (legacyEventTables)
+        output += R"(type function eventKeys(Name: type, Registry: type): type
     if Name:is("singleton") then return Registry:readproperty(Name) or types.string end
     if Name:is("union") then
         local keys: {type} = {}
@@ -178,7 +185,8 @@ end
 
 export type EventTableKeys<Name> = eventKeys<Name, EventKeys>
 export type EventTableFor<Name, Base = EventTable, Column = EventColumn> = eventFor<Name, Base, Column, EventSchemas>
-export type HandlesFor<Script, Base = typeof(handles)> = handlesFor<Script, Base, HandleSchemas>
+)";
+    output += R"(export type HandlesFor<Script, Base = typeof(handles)> = handlesFor<Script, Base, HandleSchemas>
 
 return {}
 )";
@@ -252,7 +260,10 @@ void updateSchemaDatabase(const ContextStore& store, const ClientLuduvoConfigura
     for (const auto& entry : catalog->projects)
     {
         const auto previous = loadProjectSchemas(store.directory(), entry.first);
-        auto project = collectProjectSchemas(entry.second, store.resolveWorld(entry.second), previous ? &*previous : nullptr, {}, core);
+        const auto world = store.resolveWorld(entry.second);
+        const auto configuredLevel = configuration.definitions.scriptApiLevel;
+        const auto level = configuredLevel ? configuredLevel : world ? world->scriptApiLevel.value_or(0) : 0;
+        auto project = collectProjectSchemas(entry.second, world, previous ? &*previous : nullptr, {}, core);
         bool active = overlayReference(store, entry.first);
         for (const auto& script : project.scripts)
             active = active || importsProjectTypes(script.second, project.exportPath);
@@ -266,7 +277,7 @@ void updateSchemaDatabase(const ContextStore& store, const ClientLuduvoConfigura
             const auto old = readSharedFile(project.exportPath);
             std::error_code statusError;
             const bool exists = std::filesystem::exists(std::filesystem::u8path(project.exportPath), statusError);
-            const auto contents = generateProjectTypes(project);
+            const auto contents = generateProjectTypes(project, luduvoApiProfileFor(level).eventTables);
             if (statusError || (exists && !old))
             {
                 project.exportState = "failed";

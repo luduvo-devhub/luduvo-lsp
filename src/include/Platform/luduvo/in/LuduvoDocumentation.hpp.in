@@ -1,3 +1,12 @@
 #pragma once
 
-inline constexpr const char* LUDUVO_DOCUMENTATION = R"LUDUVO(@LUDUVO_DOCUMENTATION@)LUDUVO";
+#include <cstdint>
+
+struct LuduvoDocumentationCatalog
+{
+    uint32_t level;
+    const char* documentation;
+};
+
+inline constexpr LuduvoDocumentationCatalog LUDUVO_DOCUMENTATION_CATALOGS[] = {
+@LUDUVO_DOCUMENTATION_CATALOGS@};

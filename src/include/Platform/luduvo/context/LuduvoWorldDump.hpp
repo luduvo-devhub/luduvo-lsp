@@ -56,10 +56,14 @@ struct WorldDumpSnapshot
     WorldDumpSource inputSource;
     std::vector<WorldInstance> instances;
     int sceneFormat = 0;
+    std::optional<uint32_t> scriptApiLevel;
     nlohmann::json prefabs;
     nlohmann::json singletons;
     // Populated by context reconciliation. A missing script entry means no provider supplied handle names.
     std::map<std::string, std::vector<std::string>> scriptHandles;
+    // Positive Studio observations, keyed by a slash-separated path from World. Empty key is World.
+    std::map<std::string, std::vector<std::string>> liveChildren;
+    int64_t liveHierarchyCapturedAt = 0;
 };
 void to_json(nlohmann::json& json, const WorldDumpSnapshot& snapshot);
 void from_json(const nlohmann::json& json, WorldDumpSnapshot& snapshot);

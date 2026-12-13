@@ -5,9 +5,8 @@
 
 namespace luduvo
 {
-using StudioHandles = std::map<std::string, std::vector<std::string>>;
-
-std::optional<StudioHandles> captureStudioHandles(const ContextProject& project, const ProcessIdentity& studio);
+std::optional<WorldDumpSnapshot> captureStudioContext(
+    const ContextProject& project, const ProcessIdentity& studio, uint32_t apiLevel, CaptureFeatures features);
 struct StudioCapture
 {
     WorldDumpSnapshot snapshot;
@@ -15,6 +14,6 @@ struct StudioCapture
 };
 
 std::optional<StudioCapture> loadStudioCapture(const ContextStore& store, const ContextProject& project);
-void publishStudioHandles(const ContextStore& store, const ContextProject& project, const ProcessIdentity& studio, const StudioHandles& handles);
-void clearStudioHandles(const ContextStore& store, const std::string& projectId);
+void publishStudioContext(const ContextStore& store, const ContextProject& project, const ProcessIdentity& studio, WorldDumpSnapshot snapshot);
+void clearStudioContext(const ContextStore& store, const std::string& projectId);
 }

@@ -6,4 +6,4 @@ The `luduvo-lsp.reporting.default` setting controls operational reporting. Set i
 
 Use `luduvo-lsp.reporting.categories` to narrow reporting to a category such as `bindings`, `context`, or `helper`. Child categories inherit their parent's settings.
 
-When sharing logs, check for local paths and project details first.
+To see the full list of available settings to , see [docs/configuration.md](https://github.com/luduvo-devhub/luduvo-lsp/blob/main/docs/configuration.md#logs).

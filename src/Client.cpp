@@ -111,6 +111,14 @@ void LSPClient::createWorkDoneProgress(const lsp::ProgressToken& token)
     sendRequest(nextRequestId++, "window/workDoneProgress/create", lsp::WorkDoneProgressCreateParams{token});
 }
 
+bool LSPClient::requestWorkDoneProgress(const lsp::ProgressToken& token, const ResponseHandler& handler)
+{
+    if (!supportsWorkDoneProgress(capabilities))
+        return false;
+    sendRequest(nextRequestId++, "window/workDoneProgress/create", lsp::WorkDoneProgressCreateParams{token}, handler);
+    return true;
+}
+
 void LSPClient::sendWorkDoneProgressBegin(
     const lsp::ProgressToken& token, const std::string& title, std::optional<std::string> message, std::optional<uint8_t> percentage)
 {
@@ -223,6 +231,14 @@ ClientConfiguration LSPClient::getConfiguration(const lsp::DocumentUri& uri)
     return globalConfig;
 }
 
+void LSPClient::applyLaunchOverrides(ClientConfiguration& config) const
+{
+    if (launchScriptApiLevel)
+        config.platform.luduvo.definitions.scriptApiLevel = *launchScriptApiLevel;
+    for (const auto& [name, enabled] : launchFeatures)
+        config.platform.features.categories.insert_or_assign(name, enabled);
+}
+
 void LSPClient::removeConfiguration(const lsp::DocumentUri& uri)
 {
     configStore.erase(uri);
@@ -282,6 +298,7 @@ void LSPClient::requestConfiguration(const std::vector<lsp::DocumentUri>& uris)
                         }
                     }
 
+                    applyLaunchOverrides(config);
                     ClientConfiguration* oldConfig = nullptr;
                     if (auto it = configStore.find(uri); it != configStore.end())
                         oldConfig = &it->second;

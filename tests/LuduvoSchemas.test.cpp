@@ -1,6 +1,7 @@
 #include "Fixture.h"
 #include "doctest.h"
 #include "Platform/luduvo/schema/LuduvoSchemaIndex.hpp"
+#include "Platform/luduvo/context/LuduvoStudioContext.hpp"
 #include "Platform/luduvo/schema/LuduvoSchemaTypes.hpp"
 #include "Platform/luduvo/schema/LuduvoSchemaExports.hpp"
 #include "Platform/luduvo/schema/LuduvoSchemaEdits.hpp"
@@ -26,7 +27,7 @@ TEST_SUITE_BEGIN("LuduvoSchemas");
 
 TEST_CASE("event_signals_use_ordered_payloads_when_registrations_agree")
 {
-    LuduvoFixture fixture("event_signal_payloads");
+    LuduvoFixture fixture("event_signal_payloads", LuduvoFixture::Api::Legacy54);
     auto project = std::make_shared<ProjectSchemas>();
     project->scripts["a"] = extractScriptSchema("a", R"(
         local E = game.EventTable
@@ -108,6 +109,93 @@ TEST_CASE("extracts_registrations_without_treating_readonly_handle_writes_as_dec
     CHECK(schema.events[0].fields[0].type == "string");
     CHECK(schema.events[0].fields[1].type == "Instance");
     CHECK(schema.handles.empty());
+}
+
+TEST_CASE("component schema extraction preserves value, record and tag forms")
+{
+    const auto script = extractScriptSchema("components.server.luau", R"(
+        local define = World.DefineComponent
+        define("Ammo", 30)
+        define("AmmoData", { Count = 30, Owner = Field.Optional("") }, { Scope = "Server" })
+        define("Lootable")
+        define("Enabled", false)
+    )");
+    const auto restored = nlohmann::json(script).get<ScriptSchema>();
+    REQUIRE(restored.components.size() == 4);
+    REQUIRE(restored.components[0].value);
+    CHECK(restored.components[0].value->type == "number");
+    CHECK(restored.components[1].form == ComponentSchema::Form::Record);
+    CHECK(restored.components[1].scope == "Server");
+    REQUIRE(restored.components[1].fields.size() == 2);
+    CHECK(restored.components[1].fields[1].optional);
+    CHECK(restored.components[2].form == ComponentSchema::Form::Tag);
+    CHECK(restored.components[3].form == ComponentSchema::Form::Value);
+    REQUIRE(restored.components[3].value);
+    CHECK(restored.components[3].value->type == "boolean");
+
+    ProjectSchemas project;
+    project.scripts.emplace(script.path, restored);
+    CHECK(visibleComponentSchemas(project, false).count("AmmoData") == 1);
+    CHECK(visibleComponentSchemas(project, true).count("AmmoData") == 0);
+}
+
+TEST_CASE("component handles carry their field types into Luau query generics")
+{
+    LuduvoBindingRegistry bindings;
+    CHECK(bindings.resolveResourceTargets("World.Query", LuduvoBindingTargetKind::CallArgument, 0) == std::vector<std::string>{"query-component"});
+    CHECK(bindings.resolveResourceTargets("World.Query", LuduvoBindingTargetKind::CallArgument, 2) == std::vector<std::string>{"query-component"});
+    CHECK(bindings.resolveResourceTargets("game.World.Query", LuduvoBindingTargetKind::CallArgument, 0).empty());
+
+    const auto definitions = R"(
+        export type Column<T> = { [number]: T }
+        export type Component<T, Col = Column<T>> = { read _val: T, read _col: Col }
+        export type ComponentField<T> = { read _val: T, read _col: Column<T> }
+        declare extern type ComponentNamespace with
+            read Builtin: Component<number>
+        end
+        declare Component: ComponentNamespace
+        export type SpawnInit = { [number]: number }
+        declare World: { Query: <T>(component: { read _val: T }) -> { T }, Spawn: (init: SpawnInit) -> number }
+        declare Prefabs: { Spawn: (name: string, init: SpawnInit?) -> number }
+    )";
+    LuduvoFixture fixture("component_query_types", Luau::LanguageServer::defaultTestClientConfiguration(), definitions, definitions);
+    auto project = std::make_shared<ProjectSchemas>();
+    project->scripts["producer"] = extractScriptSchema("producer", R"(
+        World.DefineComponent("AmmoData", { Count = 30 })
+        World.DefineComponent("Enabled", false)
+        World.DefineComponent("Lootable")
+    )");
+    std::shared_ptr<SchemaTypes> types;
+    fixture.workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
+    {
+        if (!types)
+            types = std::make_shared<SchemaTypes>(project, scope->parent, fixture.workspace.frontend.builtinTypes);
+        types->bind(scope, "consumer");
+    };
+    const auto file = fixture.newDocument("consumer.server.luau", R"(--!strict
+        local count: number = World.Query(Component.AmmoData)[1].Count
+        local columnCount: number = Component.AmmoData._col[1].Count
+        local enabled: boolean = Component.Enabled._val
+        local tag: true = Component.Lootable._val
+        local bad: string = World.Query(Component.AmmoData)[1].Count
+        World.Spawn({ AmmoData = { Count = 12 }, Lootable = false })
+        Prefabs.Spawn("Model", { AmmoData = {} })
+        World.Spawn({ AmmoData = { Count = "bad" } })
+        local directField: number = Component.AmmoData.Count._val
+    )");
+    auto result = fixture.workspace.checkStrict(fixture.workspace.fileResolver.getModuleName(file), nullptr);
+    INFO(getErrors(result));
+    REQUIRE(result.errors.size() == 2);
+    CHECK(result.errors.front().location.begin.line == 5);
+    CHECK(result.errors.back().location.begin.line == 8);
+
+    const auto [source, position] = sourceWithMarker("World.Spawn({ AmmoData = { Cou| } })");
+    const auto initFile = fixture.newDocument("initializer.server.luau", source);
+    lsp::CompletionParams params;
+    params.textDocument = {initFile};
+    params.position = position;
+    const auto items = fixture.workspace.completion(params, nullptr);
+    CHECK(std::any_of(items.begin(), items.end(), [](const auto& item) { return item.label == "Count"; }));
 }
 
 TEST_CASE("handle_reads_support_immutable_aliases_and_ignore_writes_or_shadowed_globals")
@@ -212,7 +300,7 @@ TEST_CASE("native_schema_reducer_merges_arbitrary_known_names_and_preserves_meth
         game.EventTable("Open", game.EventTable.ToClients, getFields())
     )");
     std::shared_ptr<SchemaTypes> types;
-    LuduvoFixture fixture("native_schema_types");
+    LuduvoFixture fixture("native_schema_types", LuduvoFixture::Api::Legacy54);
     fixture.workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
     {
         if (!types)
@@ -353,7 +441,7 @@ TEST_CASE("event_table_keys_resolves_known_names_and_preserves_incomplete_fallba
         game.EventTable("Empty", game.EventTable.ToClients, {})
     )");
     std::shared_ptr<SchemaTypes> types;
-    LuduvoFixture fixture("event_keys");
+    LuduvoFixture fixture("event_keys", LuduvoFixture::Api::Legacy54);
     fixture.workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
     {
         if (!types)
@@ -374,6 +462,9 @@ TEST_CASE("event_table_keys_resolves_known_names_and_preserves_incomplete_fallba
     LUAU_LSP_REQUIRE_ERROR_COUNT(2, fixture.workspace.frontend.check(fixture.workspace.fileResolver.getModuleName(invalid)));
     const auto generated = generateProjectTypes(*project);
     CHECK(generated.find("export type EventTableKeys<Name>") != std::string::npos);
+    const auto modern = generateProjectTypes(*project, false);
+    CHECK(modern.find("EventTable") == std::string::npos);
+    CHECK(modern.find("export type HandlesFor<") != std::string::npos);
     CHECK(generated.find("[\"Chat\"]: \"message\"") != std::string::npos);
 }
 
@@ -403,6 +494,31 @@ TEST_CASE("export_publisher_is_reference_driven_and_preserves_user_files")
     const auto conflict = loadProjectSchemas(store.directory(), *added.projectId);
     REQUIRE(conflict);
     CHECK(conflict->exportError.find("conflict:") == 0);
+}
+
+TEST_CASE("builtin resource bindings follow the selected script API")
+{
+    const ClientLuduvoConfiguration config;
+    LuduvoBindingRegistry bindings;
+    const auto member = LuduvoBindingTargetKind::Member;
+    const auto argument = LuduvoBindingTargetKind::CallArgument;
+
+    bindings.configure(config, luduvoApiProfileFor(54));
+    CHECK(bindings.resolveResourceTargets("Instance", member) == std::vector<std::string>{"children"});
+    CHECK(bindings.resolveResourceTargets("Entity", member).empty());
+    CHECK(bindings.resolveResourceTargets("World.Query", argument).empty());
+
+    const auto typeArgument = LuduvoBindingTargetKind::TypeArgument;
+    CHECK(bindings.resolveResourceTargets("EventTableFor", typeArgument) == std::vector<std::string>{"event-table"});
+
+    CHECK(bindings.resolveResourceTargets("handles", member) == std::vector<std::string>{"handle"});
+
+    bindings.configure(config, luduvoApiProfileFor(58));
+    CHECK(bindings.resolveResourceTargets("Instance", member).empty());
+    CHECK(bindings.resolveResourceTargets("Entity", member) == std::vector<std::string>{"component"});
+    CHECK(bindings.resolveResourceTargets("World.Query", argument) == std::vector<std::string>{"query-component"});
+    CHECK(bindings.resolveResourceTargets("EventTableFor", typeArgument).empty());
+    CHECK(bindings.resolveResourceTargets("handles", member) == std::vector<std::string>{"handle"});
 }
 
 TEST_CASE("noncall_binding_targets_round_trip_and_resolve_separately")
@@ -449,7 +565,7 @@ TEST_CASE("reporting_log_and_ui_inheritance_are_independent")
 
 TEST_CASE("portable_module_is_valid_and_documents_broad_indexer_limit")
 {
-    LuduvoFixture fixture("generated_schema_module");
+    LuduvoFixture fixture("generated_schema_module", LuduvoFixture::Api::Legacy54);
     ProjectSchemas project;
     project.projectId = "test";
     project.directory = fixture.tempDir.path();
@@ -533,7 +649,13 @@ TEST_CASE("autoimport_and_family_removal_apply_as_valid_source_edits")
 
 TEST_CASE("handle_member_completion_shares_read_hints_only_with_scripts_on_the_same_instance")
 {
-    LuduvoFixture fixture("handle_completion_attachments");
+    const std::string definitions = R"(
+        declare extern type Instance with
+            Name: string
+        end
+        declare handles: { [string]: Instance }
+    )";
+    LuduvoFixture fixture("handle_completion_attachments", {}, definitions, definitions);
     fixture.tempDir.write_child("project.json", R"({"name":"Handles","assets":{
         "producer":{"type":"script","path":"scripts/producer.server.luau"},
         "consumer":{"type":"script","path":"scripts/consumer.server.luau"},
@@ -551,9 +673,11 @@ TEST_CASE("handle_member_completion_shares_read_hints_only_with_scripts_on_the_s
     WorldDumpSnapshot snapshot;
     WorldInstance shared;
     shared.nodeId = 1;
+    shared.name = "Shared";
     shared.scripts = {"scripts/producer.server.luau", "scripts/consumer.server.luau"};
     WorldInstance other;
     other.nodeId = 2;
+    other.name = "Other";
     other.scripts = {"scripts/other.server.luau"};
     snapshot.instances = {shared, other};
     REQUIRE(store.updateWorldForProject(snapshot, *added.projectId).success);
@@ -596,7 +720,23 @@ TEST_CASE("handle_member_completion_shares_read_hints_only_with_scripts_on_the_s
 
 TEST_CASE("project_resource_completion_looks_up_children_attributes_and_tags")
 {
-    const std::string definitions = R"(
+    bool strictEntities = false;
+    SUBCASE("legacy Instance API") {}
+    SUBCASE("strict Entity API")
+    {
+        strictEntities = true;
+    }
+    const std::string definitions = strictEntities ? R"(
+        declare extern type Entity with
+            function Find(self, path: string): Entity?
+            function WaitFor(self, path: string, seconds: number?): Entity?
+            function FindDescendant(self, name: string): Entity?
+            function GetHandle(self, name: string): Entity?
+        end
+        declare self: Entity
+        declare handles: { [string]: Entity }
+        declare World: { Find: (path: string) -> Entity? }
+    )" : R"(
         declare extern type Instance with
             attr: { [string]: any }
             function FindFirstChild(self, name: string, recursive: boolean?): Instance?
@@ -613,8 +753,11 @@ TEST_CASE("project_resource_completion_looks_up_children_attributes_and_tags")
     platformConfig.context.enabled = true;
     platformConfig.directories.context = fixture.tempDir.path() + "/state";
     platformConfig.bindings.push_back({"Instance.CustomLookup", "resource", "name", {}, "descendants"});
-    fixture.tempDir.write_child("project.json", R"({"name":"Resources","assets":{"script":{"type":"script","path":"scripts/main.server.luau"}}})");
+    fixture.tempDir.write_child("project.json", R"({"name":"Resources","assets":{
+        "script":{"type":"script","path":"scripts/main.server.luau"},
+        "components":{"type":"script","path":"scripts/components.server.luau"}}})");
     fixture.tempDir.write_child("scripts/main.server.luau", "");
+    fixture.tempDir.write_child("scripts/components.server.luau", strictEntities ? "World.DefineComponent('AmmoData', { Count = 30 })" : "");
     ContextStore store(platformConfig.directories.context);
     const auto added = store.updateProjectFiles(fixture.tempDir.path());
     REQUIRE(added.projectId);
@@ -648,6 +791,34 @@ TEST_CASE("project_resource_completion_looks_up_children_attributes_and_tags")
             result.insert(item.label);
         return result;
     };
+    if (strictEntities)
+    {
+        CHECK(labels("local count = self.AmmoData.|") == std::set<std::string>{"Count"});
+        CHECK(labels("local spec = World.DefineComponent('TimerData', { Elapsed = 0 }); local elapsed = spec.|") ==
+            std::set<std::string>{"Elapsed"});
+        CHECK(labels("local view = self[\"AmmoData\"]; local count = view[\"|\"]") == std::set<std::string>{"Count"});
+        CHECK(labels("local unrelated = { AmmoData = {} }; local count = unrelated.AmmoData.|").empty());
+        CHECK_FALSE(labels("local door = self.|").count("Door"));
+        CHECK_FALSE(labels("local door = self[\"|\"]").count("Door"));
+        CHECK(labels("World.Find(\"Root/|\")") == std::set<std::string>{"Root/Door"});
+        CHECK(labels("self:Find(\"Door/|\")") == std::set<std::string>{"Door/Knob"});
+        CHECK(labels("self:WaitFor(\"|\")") == std::set<std::string>{"Door"});
+        CHECK(labels("self:FindDescendant(\"|\")") == (std::set<std::string>{"Door", "Knob"}));
+        const auto identity = currentProcessIdentity();
+        REQUIRE(identity);
+        REQUIRE(writeProcessIdentity(store.ownerPath(), *identity));
+        WorldDumpSnapshot live;
+        live.scriptHandles[normalizeContextPath(uri.fsPath())] = {"Captured"};
+        live.liveChildren = {{"", {"LiveRoot"}}, {"Root", {"LiveDoor"}}, {"LiveRoot", {"LiveNested"}}};
+        publishStudioContext(store, store.load()->projects.at(*added.projectId), *identity, live);
+        CHECK(labels("local handle = handles[\"|\"]") == std::set<std::string>{"Captured"});
+        CHECK(labels("local handle = self:GetHandle(\"|\")") == std::set<std::string>{"Captured"});
+        CHECK(labels("World.Find(\"LiveRoot/|\")") == std::set<std::string>{"LiveRoot/LiveNested"});
+        CHECK(labels("local root = World.Find(\"LiveRoot\") :: Entity; root:Find(\"|\")") == std::set<std::string>{"LiveNested"});
+        CHECK(labels("World.Find(\"Root/|\")") == (std::set<std::string>{"Root/Door", "Root/LiveDoor"}));
+        CHECK_FALSE(labels("local child = World.|").count("LiveRoot"));
+        return;
+    }
     CHECK(labels("local door = self.|").count("Door"));
     CHECK(labels("local door = self[\"|\"]").count("Door"));
     CHECK(labels("self:FindFirstChild(\"|\", true)") == std::set<std::string>{"Door"});
@@ -657,6 +828,32 @@ TEST_CASE("project_resource_completion_looks_up_children_attributes_and_tags")
     CHECK(labels("local door = self.Door; local locked = door.attr.|").count("Locked"));
     CHECK(labels("local locked = self:WaitForChild(\"Door\").attr[\"|\"]").count("Locked"));
     CHECK(labels("game.Tags.Find(\"|\")") == std::set<std::string>{"Interactable"});
+}
+
+TEST_CASE("modern_captured_handles_retain_optional_entity_types")
+{
+    const std::string definitions = R"(
+        declare extern type Entity with end
+        declare handles: { [string]: Entity }
+    )";
+    LuduvoFixture fixture("modern_handle_typing", {}, definitions, definitions);
+    auto project = std::make_shared<ProjectSchemas>();
+    project->capturedHandles["script"] = {"Captured"};
+    std::shared_ptr<SchemaTypes> types;
+    fixture.workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
+    {
+        if (!types)
+            types = std::make_shared<SchemaTypes>(project, scope->parent, fixture.workspace.frontend.builtinTypes);
+        types->bind(scope, "script");
+    };
+    const auto file = fixture.newDocument("main.server.luau", R"(--!strict
+        local known: Entity? = handles.Captured
+        local invalid: Entity = handles.Captured
+    )");
+    const auto checked = fixture.workspace.checkStrict(fixture.workspace.fileResolver.getModuleName(file), nullptr);
+    INFO(getErrors(checked));
+    REQUIRE_EQ(checked.errors.size(), 1);
+    CHECK_EQ(checked.errors.front().location.begin.line, 2);
 }
 
 TEST_CASE("schema_export_references_are_released_after_workspace_destruction")
@@ -700,7 +897,7 @@ TEST_CASE("schema_export_references_are_released_after_workspace_destruction")
 
 TEST_CASE("project_service_specializes_cross_script_calls_and_restores_literal_ast")
 {
-    LuduvoFixture fixture("schema_service_integration");
+    LuduvoFixture fixture("schema_service_integration", LuduvoFixture::Api::Legacy54);
     fixture.tempDir.write_child("project.json", R"({"name":"Test","assets":{
         "registration":{"type":"script","path":"scripts/register.server.luau"},
         "consumer":{"type":"script","path":"scripts/consumer.server.luau"}}})");
@@ -971,7 +1168,7 @@ TEST_CASE("schema_debug_source_and_export_paths_are_clickable_file_links")
 
 TEST_CASE("handles_are_readonly_even_without_context_but_instances_remain_mutable")
 {
-    LuduvoFixture fixture("readonly_handles");
+    LuduvoFixture fixture("readonly_handles", LuduvoFixture::Api::Legacy54);
     const auto valid = fixture.newDocument("valid.server.luau", R"(--!strict
         local target = handles.Testing
         target.Name = "renamed"

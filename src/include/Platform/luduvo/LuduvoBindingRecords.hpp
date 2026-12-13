@@ -1,11 +1,14 @@
 #pragma once
 #include <vector>
 
+#include "Platform/luduvo/LuduvoApiProfile.hpp"
+
 struct LuduvoBuiltinFieldBinding
 {
     const char* symbol;
     const char* target;
     const char* group;
+    LuduvoApiFeature api = LuduvoApiFeature::Any;
 };
 extern const std::vector<LuduvoBuiltinFieldBinding> luduvoBuiltinFieldBindings;
 
@@ -20,6 +23,7 @@ struct LuduvoBuiltinResourceBinding
     std::string_view symbol;
     std::string_view parameter;
     std::string_view kind;
+    LuduvoApiFeature api = LuduvoApiFeature::Any;
     bool variadic = false;
     bool pluralResourceNoun = false;
 };

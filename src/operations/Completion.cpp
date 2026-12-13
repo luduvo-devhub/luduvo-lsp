@@ -634,7 +634,7 @@ std::optional<std::string> WorkspaceFolder::getDocumentationForAutocompleteEntry
     const std::vector<Luau::AstNode*>& ancestry, const Luau::ModulePtr& localModule, const Luau::Position& position)
 {
     if (entry.documentationSymbol)
-        if (auto docs = printDocumentation(client->documentation, *entry.documentationSymbol))
+        if (auto docs = printDocumentationForSymbol(*entry.documentationSymbol))
             return docs;
 
     if (entry.type.has_value())
@@ -712,9 +712,8 @@ std::optional<std::string> WorkspaceFolder::getDocumentationForAutocompleteEntry
 std::vector<lsp::CompletionItem> WorkspaceFolder::completion(const lsp::CompletionParams& params, const LSPCancellationToken& cancellationToken)
 {
     LUAU_TIMETRACE_SCOPE("WorkspaceFolder::completion", "LSP");
-    auto config = client->getConfiguration(rootUri);
-
-    if (!config.completion.enabled)
+    const auto config = client->getConfiguration(rootUri);
+    if (!config.completion.enabled || !config.platform.featureEnabled("completion"))
         return {};
 
     if (params.context && params.context->triggerCharacter == "\n")
@@ -838,8 +837,11 @@ std::vector<lsp::CompletionItem> WorkspaceFolder::completion(const lsp::Completi
         }
 
         auto documentationString = getDocumentationForAutocompleteEntry(name, entry, result.ancestry, localModule, position);
-        if (auto platformDocumentation =
-                platform->handleCompletionDocumentation(PlatformCompletionDocumentationContext{moduleName, name, entry, documentationString}))
+        auto platformDocumentation = config.platform.featureEnabled("completion.platform.documentation")
+                                         ? platform->handleCompletionDocumentation(
+                                               PlatformCompletionDocumentationContext{moduleName, name, entry, documentationString})
+                                         : std::nullopt;
+        if (platformDocumentation)
         {
             if (!platformDocumentation->value.empty())
                 item.documentation = std::move(*platformDocumentation);
@@ -1012,10 +1014,13 @@ std::vector<lsp::CompletionItem> WorkspaceFolder::completion(const lsp::Completi
         items.emplace_back(item);
     }
 
-    if (auto sourceModule = frontend.getSourceModule(moduleName))
-        platform->handleCompletion(*textDocument, *sourceModule, localModule, result.ancestry, position, items);
+    if (config.platform.featureEnabled("completion.platform"))
+    {
+        if (auto sourceModule = frontend.getSourceModule(moduleName))
+            platform->handleCompletion(*textDocument, *sourceModule, localModule, result.ancestry, position, items);
+    }
 
-    if (config.completion.suggestImports || config.completion.imports.enabled)
+    if (config.platform.featureEnabled("completion.imports") && (config.completion.suggestImports || config.completion.imports.enabled))
     {
         if (result.context == Luau::AutocompleteContext::Expression || result.context == Luau::AutocompleteContext::Statement)
         {

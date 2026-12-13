@@ -49,6 +49,7 @@ struct PlatformDefinitionEnvironment
     std::string packageName;
     std::vector<PlatformDefinitionCandidate> candidates;
     bool exposePrivateTypes = false;
+    std::vector<PlatformDefinitionEnvironment> overlays;
 };
 
 enum struct ScriptSide
@@ -183,6 +184,7 @@ struct PlatformDiagnostic
     Luau::Location location;
     std::string message;
     PlatformDiagnosticSeverity severity = PlatformDiagnosticSeverity::Warning;
+    std::optional<lsp::DiagnosticRelatedInformation> related = std::nullopt;
 };
 
 // Platforms can temporarily enrich an analysis tree. Destruction restores the
@@ -302,6 +304,7 @@ public:
 
     [[nodiscard]] virtual std::optional<std::string> readSourceCode(const Luau::ModuleName& name, const Uri& path) const;
 
+    virtual void addRequireAliases(Luau::Config&) const {}
     virtual std::optional<Luau::ModuleInfo> resolveStringRequire(
         const Luau::ModuleInfo* context, const std::string& requiredString, const Luau::TypeCheckLimits& limits);
     virtual std::optional<Luau::ModuleInfo> resolveModule(const Luau::ModuleInfo* context, Luau::AstExpr* node, const Luau::TypeCheckLimits& limits);
@@ -409,4 +412,5 @@ public:
 };
 
 Uri resolveAliasLocation(const Luau::Config::AliasInfo& aliasInfo);
+Uri resolveRequireFileUri(Uri fileUri);
 std::optional<Uri> resolveAlias(const std::string& path, const Luau::Config& config, const Uri& from);

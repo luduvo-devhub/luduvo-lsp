@@ -48,9 +48,12 @@ bool ContextUpdates::empty() const
 ContextUpdates findContextUpdates(const ContextCatalog& previous, const ContextCatalog& current)
 {
     ContextUpdates updates;
+    updates.schemasChanged = previous.projects.size() != current.projects.size();
     for (const auto& [projectId, project] : current.projects)
     {
         const auto old = previous.projects.find(projectId);
+        if (old == previous.projects.end() || project.scripts != old->second.scripts)
+            updates.schemasChanged = true;
         if (!project.fresh && old != previous.projects.end() && old->second.fresh)
             updates.staleProjects.push_back({projectId, project.name, project.directory});
         const uint64_t previousWorldGeneration = old == previous.projects.end() ? 0 : old->second.worldGeneration;
@@ -467,7 +470,8 @@ public:
                 for (int step = 0; step < 5 && !stopping; ++step)
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 const AutoDumpResult result = runAutomaticWorldDump(
-                    {request.projectId, request.projectDirectory, request.outputPath, editorPath, std::chrono::seconds(45), request.method},
+                    {request.projectId, request.projectDirectory, request.outputPath, editorPath, std::chrono::seconds(45), request.method,
+                        request.features},
                     &stopping);
                 AutoDumpResult published = result;
                 if (published.success && published.snapshot)
@@ -510,10 +514,16 @@ public:
     }
 };
 
-ContextProvider::ContextProvider(std::string stateDirectory, std::string workspaceDirectory)
+ContextProvider::ContextProvider(std::string stateDirectory, std::string workspaceDirectory, CaptureFeatures features)
     : store(std::move(stateDirectory))
     , workspaceDirectory(normalizeContextPath(workspaceDirectory))
+    , features(features)
 {
+}
+
+CaptureFeatures ContextProvider::captureFeatures() const
+{
+    return features;
 }
 
 ContextStoreResult ContextProvider::updateProjectFiles() const
@@ -542,7 +552,8 @@ std::vector<ContextClientProject> ContextProvider::projectsForScripts(const std:
         {
             const auto project = catalog->projects.find(projectId);
             if (project != catalog->projects.end())
-                projects.emplace(projectId, ContextClientProject{projectId, project->second.name, project->second.directory});
+                projects.emplace(projectId, ContextClientProject{
+                    projectId, project->second.name, project->second.directory, features.liveStudio, features.studioHandles, features.studioHierarchy});
         }
     }
 
@@ -570,15 +581,21 @@ std::vector<ProjectContextCandidate> ContextProvider::findAllForScript(const std
         if (project == catalog->projects.end())
             continue;
         nlohmann::json captureDetails;
-        auto snapshot = store.resolveWorld(project->second, &captureDetails);
-        if (snapshot && !project->second.fresh)
+        auto snapshot = store.resolveWorld(project->second, &captureDetails, features);
+        auto resolvedProject = project->second;
+        if (resolvedProject.fresh && captureDetails.at("fields").at("hierarchy").is_null())
         {
-            if (snapshot->scriptHandles.empty())
+            resolvedProject.fresh = false;
+            resolvedProject.staleReason = "No enabled provider has a current world snapshot.";
+        }
+        if (snapshot && !resolvedProject.fresh)
+        {
+            if (snapshot->scriptHandles.empty() && snapshot->liveChildren.empty())
                 snapshot.reset();
             else
                 snapshot->instances.clear();
         }
-        result.push_back({project->second, std::move(snapshot), std::move(captureDetails)});
+        result.push_back({std::move(resolvedProject), std::move(snapshot), std::move(captureDetails)});
     }
     return result;
 }
@@ -673,12 +690,6 @@ std::optional<WorldDumpRequest> ContextProvider::createDumpRequest(const std::st
             *error = candidates.empty() ? "no project context contains this script" : "more than one project context contains this script";
         return std::nullopt;
     }
-    if (!allowFresh && candidates[0].project.fresh && candidates[0].snapshot)
-    {
-        if (error)
-            *error = "the selected project already has a current world dump";
-        return std::nullopt;
-    }
     return createProjectDumpRequest(candidates[0].project.id, error, allowFresh);
 }
 
@@ -688,7 +699,8 @@ std::optional<WorldDumpRequest> ContextProvider::createProjectDumpRequest(const 
     if (!catalog)
         return std::nullopt;
     const auto project = catalog->projects.find(projectId);
-    if (project == catalog->projects.end() || (!allowFresh && project->second.fresh && store.loadWorld(projectId)))
+    const auto current = project != catalog->projects.end() && project->second.fresh && !allowFresh ? store.loadWorld(projectId) : std::nullopt;
+    if (project == catalog->projects.end() || (current && features.allowsWorld(current->sceneFormat != 0)))
     {
         if (error)
             *error = "the project is missing or already has a current world dump";
@@ -696,8 +708,8 @@ std::optional<WorldDumpRequest> ContextProvider::createProjectDumpRequest(const 
     }
     const std::filesystem::path output = std::filesystem::u8path(store.directory()) / "projects" / projectId / "world.dump.txt";
     const std::string outputPath = output.generic_u8string();
-    return WorldDumpRequest{
-        "world.dump " + outputPath, outputPath, projectId, project->second.name, project->second.directory, project->second.worldGeneration};
+    return WorldDumpRequest{"world.dump " + outputPath, outputPath, projectId, project->second.name, project->second.directory,
+        project->second.worldGeneration, DumpMethod::Auto, features};
 }
 
 const ContextStore& ContextProvider::contextStore() const

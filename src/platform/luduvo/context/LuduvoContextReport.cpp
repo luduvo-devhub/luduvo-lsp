@@ -66,6 +66,8 @@ static ReportNode snapshotReport(const json& value)
     result.fields.push_back({"Producer", value.value("producer", "unknown")});
     if (const auto format = value.find("sceneFormat"); format != value.end() && !format->is_null())
         result.fields.push_back({"Scene format", format->dump()});
+    if (const auto level = value.find("scriptApiLevel"); level != value.end() && level->is_number_unsigned())
+        result.fields.push_back({"Script API level", level->dump()});
     appendSourceFields(result, value.value("inputSource", json::object()).get<WorldDumpSource>());
     return result;
 }
@@ -86,6 +88,8 @@ ReportNode buildContextCaptureReport(const json& captures, std::optional<std::st
             const auto& captured = capture.at("capturedAtUnixMs");
             const auto time = captured.is_null() ? 0 : captured.get<int64_t>();
             provider.fields.push_back({"Captured", formatContextTimestamp(time), !time});
+            if (const auto level = capture.find("scriptApiLevel"); level != capture.end() && level->is_number_unsigned())
+                provider.fields.push_back({"Script API level", level->dump()});
             std::string sections;
             for (const auto& section : capture.at("sections"))
             {
@@ -124,6 +128,8 @@ ReportNode buildContextCaptureReport(const json& captures, std::optional<std::st
         }
         sources.fields.push_back({label, std::move(provider)});
     }
+    if (const auto overlay = fields.find("hierarchyOverlay"); overlay != fields.end())
+        sources.fields.push_back({"Live hierarchy overlay", overlay->get<std::string>()});
     const auto& handles = captures.at("handlesByScript");
     if (script)
     {
@@ -533,11 +539,15 @@ static ReportNode buildWorldDumpReport(const json& inspection)
     {
         appendSceneSections(root, *scene);
         const auto& entities = scene->at("entities");
-        std::map<std::optional<size_t>, std::vector<const json*>> children;
+        std::map<size_t, std::vector<const json*>> children;
+        std::vector<const json*> roots;
         for (const json& instance : entities)
         {
             const auto& parent = instance.at("parent");
-            children[parent.is_null() ? std::nullopt : std::optional<size_t>(parent.get<size_t>())].push_back(&instance);
+            if (parent.is_null())
+                roots.push_back(&instance);
+            else
+                children[parent.get<size_t>()].push_back(&instance);
         }
         std::function<ReportNode(const json&)> buildInstance = [&](const json& instance)
         {
@@ -563,7 +573,7 @@ static ReportNode buildWorldDumpReport(const json& inspection)
         };
         ReportNode hierarchy{"Instances (" + std::to_string(entities.size()) + ")"};
         hierarchy.section = "instances";
-        for (const json* instance : children[std::nullopt])
+        for (const json* instance : roots)
             hierarchy.children.push_back(buildInstance(*instance));
         root.children.push_back(std::move(hierarchy));
     }

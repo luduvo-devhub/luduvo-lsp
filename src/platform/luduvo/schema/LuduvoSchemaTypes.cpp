@@ -1,4 +1,5 @@
 #include "Platform/luduvo/schema/LuduvoSchemaTypes.hpp"
+#include "Platform/luduvo/diagnostics/LuduvoDiagnosticAdapter.hpp"
 #include "Luau/ApplyTypeFunction.h"
 #include "Luau/BuiltinTypeFunctions.h"
 #include "Luau/Lexer.h"
@@ -12,6 +13,11 @@
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+
+namespace
+{
+constexpr const char* kProjectComponent = "LuduvoProjectComponent";
+}
 
 namespace luduvo
 {
@@ -175,7 +181,14 @@ Luau::TypeId SchemaTypes::valueType(const std::string& name)
         return builtins->numberType;
     if (name == "boolean")
         return builtins->booleanType;
-    if (const auto type = environment->lookupType(name))
+    if (name.size() > 2 && name.front() == '{' && name.back() == '}')
+    {
+        Luau::TableType array;
+        array.state = Luau::TableState::Sealed;
+        array.indexer = Luau::TableIndexer{builtins->numberType, valueType(name.substr(1, name.size() - 2))};
+        return arena.addType(std::move(array));
+    }
+    if (const auto type = environment->lookupType(name); type && type->typeParams.empty())
         return type->type;
     return builtins->anyType;
 }
@@ -314,7 +327,174 @@ Luau::TypeId SchemaTypes::combinedTable(const std::set<std::string>& names)
     tables[key] = result;
     return result;
 }
-void SchemaTypes::bind(const Luau::ScopePtr& scope, const std::string& script)
+static std::optional<Luau::TypeId> instantiateComponentType(Luau::TypeArena& arena, const Luau::TypeFun& type, Luau::TypeId value)
+{
+    if (type.typeParams.empty())
+        return std::nullopt;
+    Luau::ApplyTypeFunction instantiate{&arena};
+    instantiate.typeArguments[type.typeParams.front().ty] = value;
+    for (size_t i = 1; i < type.typeParams.size(); ++i)
+    {
+        const auto& parameter = type.typeParams[i];
+        if (!parameter.defaultValue)
+            return std::nullopt;
+        const auto argument = instantiate.substitute(*parameter.defaultValue);
+        if (!argument)
+            return std::nullopt;
+        instantiate.typeArguments[parameter.ty] = *argument;
+    }
+    return instantiate.substitute(type.type);
+}
+
+Luau::TypeId SchemaTypes::componentNamespace(Luau::TypeId original, bool clientScript)
+{
+    if (const auto cached = componentNamespaces.find(clientScript); cached != componentNamespaces.end())
+        return cached->second;
+    const auto base = Luau::get<Luau::ExternType>(Luau::follow(original));
+    const auto handle = environment->lookupType("Component");
+    if (!base || !handle || handle->typeParams.empty())
+        return original;
+    auto extended = *base;
+    const auto fieldType = [this](const SchemaField& field)
+    {
+        auto type = valueType(field.type);
+        if (field.optional)
+            type = arena.addType(Luau::UnionType{{type, builtins->nilType}});
+        return type;
+    };
+    for (const auto& [name, component] : visibleComponentSchemas(*project, clientScript))
+    {
+        if (extended.props.count(name))
+            continue;
+        Luau::TypeId value = builtins->anyType;
+        if (component && component->form == ComponentSchema::Form::Tag)
+            value = builtins->trueType;
+        else if (component && component->form == ComponentSchema::Form::Value && component->value)
+            value = fieldType(*component->value);
+        else if (component && component->form == ComponentSchema::Form::Record)
+        {
+            Luau::TableType record;
+            record.state = Luau::TableState::Sealed;
+            for (const auto& field : component->fields)
+                record.props.insert_or_assign(field.name, Luau::Property::rw(fieldType(field)));
+            value = arena.addType(std::move(record));
+        }
+
+        auto specialized = instantiateComponentType(arena, *handle, value);
+        if (!specialized)
+            continue;
+        if (component && component->form == ComponentSchema::Form::Record)
+        {
+            const auto fieldHandle = environment->lookupType("ComponentField");
+            const auto table = Luau::get<Luau::TableType>(Luau::follow(*specialized));
+            if (fieldHandle && table)
+            {
+                auto fields = *table;
+                for (const auto& field : component->fields)
+                    if (!fields.props.count(field.name))
+                        if (const auto type = instantiateComponentType(arena, *fieldHandle, fieldType(field)))
+                            fields.props.emplace(field.name, Luau::Property::readonly(*type));
+                specialized = arena.addType(std::move(fields));
+            }
+        }
+        auto property = Luau::Property::readonly(*specialized);
+        property.tags.push_back(kProjectComponent);
+        extended.props.emplace(name, std::move(property));
+    }
+    auto result = extended.props.size() == base->props.size() ? original : arena.addType(std::move(extended));
+    componentNamespaces.emplace(clientScript, result);
+    return result;
+}
+
+Luau::TypeId SchemaTypes::specializeSpawn(
+    Luau::TypeId original, Luau::TypeId components, const std::string& global, bool clientScript)
+{
+    const auto key = std::make_pair(global, clientScript);
+    if (const auto cached = spawnGlobals.find(key); cached != spawnGlobals.end())
+        return cached->second;
+    const auto initAlias = environment->lookupType("SpawnInit");
+    const auto init = initAlias ? Luau::getTableType(initAlias->type) : nullptr;
+    const auto space = Luau::get<Luau::ExternType>(Luau::follow(components));
+    if (!init || !space)
+        return original;
+    auto extended = *init;
+    for (const auto& [name, component] : visibleComponentSchemas(*project, clientScript))
+    {
+        if (extended.props.count(name))
+            continue;
+        const auto property = space->props.find(name);
+        if (property == space->props.end() ||
+            std::find(property->second.tags.begin(), property->second.tags.end(), kProjectComponent) == property->second.tags.end())
+            continue;
+        const auto handle = property->second.readTy ? Luau::getTableType(*property->second.readTy) : nullptr;
+        if (!handle)
+            continue;
+        const auto valueField = handle->props.find("_val");
+        if (valueField == handle->props.end() || !valueField->second.readTy)
+            continue;
+        auto value = *valueField->second.readTy;
+        if (component && component->form == ComponentSchema::Form::Tag)
+            value = builtins->booleanType;
+        else if (component && component->form == ComponentSchema::Form::Record)
+            if (const auto record = Luau::getTableType(value))
+            {
+                auto fields = *record;
+                for (auto& [_, field] : fields.props)
+                    if (field.readTy)
+                        field = Luau::Property::rw(arena.addType(Luau::UnionType{{*field.readTy, builtins->nilType}}));
+                value = arena.addType(std::move(fields));
+            }
+        extended.props.emplace(name, Luau::Property::rw(arena.addType(Luau::UnionType{{value, builtins->nilType}})));
+    }
+    if (extended.props.size() == init->props.size())
+        return original;
+    const auto specializedInit = arena.addType(std::move(extended));
+    const auto replaceSpawn = [&](const auto& visit, Luau::TypeId type) -> Luau::TypeId
+    {
+        type = Luau::follow(type);
+        if (const auto intersection = Luau::get<Luau::IntersectionType>(type))
+        {
+            auto copy = *intersection;
+            for (auto& part : copy.parts)
+                part = visit(visit, part);
+            return copy.parts == intersection->parts ? type : arena.addType(std::move(copy));
+        }
+        const auto table = Luau::get<Luau::TableType>(type);
+        if (!table)
+            return type;
+        const auto spawn = table->props.find("Spawn");
+        if (spawn == table->props.end() || !spawn->second.readTy)
+            return type;
+
+        const auto call = Luau::get<Luau::FunctionType>(Luau::follow(*spawn->second.readTy));
+        if (!call)
+            return type;
+        auto [arguments, tail] = Luau::flatten(call->argTypes);
+        Luau::ApplyTypeFunction substitute{&arena};
+        substitute.typeArguments[Luau::follow(initAlias->type)] = specializedInit;
+        bool changed = false;
+        for (auto& argument : arguments)
+            if (const auto replacement = substitute.substitute(argument); replacement && *replacement != argument)
+            {
+                argument = *replacement;
+                changed = true;
+            }
+        if (!changed)
+            return type;
+        auto function = *call;
+        function.argTypes = arena.addTypePack(std::move(arguments), tail);
+        auto library = *table;
+        auto method = arena.addType(std::move(function));
+        Luau::asMutable(method)->documentationSymbol = Luau::follow(*spawn->second.readTy)->documentationSymbol;
+        library.props["Spawn"].setType(method);
+        return arena.addType(std::move(library));
+    };
+    auto result = replaceSpawn(replaceSpawn, original);
+    spawnGlobals.emplace(key, result);
+    return result;
+}
+
+void SchemaTypes::bind(const Luau::ScopePtr& scope, const std::string& script, bool clientScript, bool componentsEnabled, bool handlesEnabled, bool legacyEventTables)
 {
     const auto specialize = [&](const char* name, Luau::TypeId type)
     {
@@ -328,6 +508,23 @@ void SchemaTypes::bind(const Luau::ScopePtr& scope, const std::string& script)
         }
         scope->bindings[Luau::AstName(name)] = std::move(binding);
     };
+    if (handlesEnabled)
+        if (const auto handles = scope->lookup(Luau::AstName("handles")); handles && Luau::getTableType(Luau::follow(*handles)))
+            specialize("handles", handleTable(script));
+
+    if (!legacyEventTables || !scope->lookupType("EventTable"))
+    {
+        if (const auto original = scope->lookup(Luau::AstName("Component")); componentsEnabled && original)
+        {
+            const auto components = componentNamespace(*original, clientScript);
+            specialize("Component", components);
+            if (components != *original)
+                for (const char* global : {"World", "Prefabs"})
+                    if (const auto library = scope->lookup(Luau::AstName(global)))
+                        specialize(global, specializeSpawn(*library, components, global, clientScript));
+        }
+        return;
+    }
     for (const auto& feature : exportedSchemaFeatures())
     {
         const auto parameter = arena.addType(Luau::GenericType{"Name", Luau::Polarity::Negative});
@@ -372,8 +569,6 @@ void SchemaTypes::bind(const Luau::ScopePtr& scope, const std::string& script)
     Luau::asMutable(specialized)->documentationSymbol = Luau::follow(*property->second.readTy)->documentationSymbol;
     game.props["EventTable"].readTy = specialized;
     specialize("game", arena.addType(std::move(game)));
-    if (scope->lookup(Luau::AstName("handles")))
-        specialize("handles", handleTable(script));
 }
 Luau::TypeId SchemaTypes::handleTable(const std::string& script)
 {
@@ -381,17 +576,20 @@ Luau::TypeId SchemaTypes::handleTable(const std::string& script)
         return found->second;
     const auto handlesBinding = environment->lookup(Luau::AstName("handles"));
     const auto instance = environment->lookupType("Instance");
-    if (handlesBinding && instance)
+    const auto entity = environment->lookupType("Entity");
+    if (handlesBinding && (instance || entity))
     {
         const auto originalHandles = Luau::getTableType(Luau::follow(*handlesBinding));
         if (originalHandles)
         {
             auto handles = *originalHandles;
-            const auto fields = handleSchemaFields(*project, script);
-            if (!project->fresh && fields.empty())
+            const bool modern = !instance;
+            const auto fields = handleSchemaFields(*project, script, modern);
+            if (fields.empty() && (modern || !project->fresh))
                 return *handlesBinding;
+            const auto target = modern ? arena.addType(Luau::UnionType{{entity->type, builtins->nilType}}) : instance->type;
             for (const auto& observation : fields)
-                handles.props[observation.field.name] = Luau::Property::readonly(instance->type);
+                handles.props[observation.field.name] = Luau::Property::readonly(target);
             const auto type = arena.addType(std::move(handles));
             auto metadata = std::make_shared<SchemaTypeMetadata>();
             metadata->project = project;
@@ -487,3 +685,30 @@ std::string renderSchemaDebug(const SchemaTypeMetadata& metadata)
     return result;
 }
 } // namespace luduvo
+
+bool isIndexedLuduvoComponentAccess(const Luau::TypeError& error, const Luau::Module& module)
+{
+    Luau::TypeId receiver = nullptr;
+    std::string_view member;
+    if (const auto unknown = Luau::get<Luau::UnknownProperty>(error))
+    {
+        receiver = unknown->table;
+        member = unknown->key;
+    }
+    else if (const auto similar = Luau::get<Luau::UnknownPropButFoundLikeProp>(error))
+    {
+        receiver = similar->table;
+        member = similar->key;
+    }
+
+    const auto entity = receiver ? Luau::get<Luau::ExternType>(Luau::follow(receiver)) : nullptr;
+    if (!entity || entity->name != "Entity")
+        return false;
+    const auto component = module.getModuleScope()->lookup(Luau::AstName("Component"));
+    const auto space = component ? Luau::get<Luau::ExternType>(Luau::follow(*component)) : nullptr;
+    if (!space)
+        return false;
+    const auto property = space->props.find(std::string(member));
+    return property != space->props.end() &&
+           std::find(property->second.tags.begin(), property->second.tags.end(), kProjectComponent) != property->second.tags.end();
+}

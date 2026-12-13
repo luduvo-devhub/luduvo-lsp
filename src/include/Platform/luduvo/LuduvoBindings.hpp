@@ -1,4 +1,5 @@
 #pragma once
+#include "Platform/luduvo/LuduvoApiProfile.hpp"
 
 #include "LSP/ClientConfiguration.hpp"
 #include "Luau/TypeFwd.h"
@@ -30,6 +31,7 @@ struct LuduvoResolvedColorBinding
 enum struct LuduvoBindingTargetKind
 {
     CallParameter,
+    CallArgument,
     TypeArgument,
     Member,
 };
@@ -64,7 +66,7 @@ class LuduvoBindingRegistry
 public:
     LuduvoBindingRegistry();
 
-    void configure(const ClientLuduvoConfiguration& configuration);
+    void configure(const ClientLuduvoConfiguration& configuration, const LuduvoApiProfile& profile = {});
     const std::vector<std::string>& configurationWarnings() const;
 
     std::vector<LuduvoResolvedResourceBinding> resolveResources(

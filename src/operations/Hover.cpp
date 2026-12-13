@@ -185,9 +185,8 @@ std::string renderStandardHover(const HoverSubject& subject, const Luau::ModuleP
 
 std::optional<lsp::Hover> WorkspaceFolder::hover(const lsp::HoverParams& params, const LSPCancellationToken& cancellationToken)
 {
-    auto config = client->getConfiguration(rootUri);
-
-    if (!config.hover.enabled)
+    const auto config = client->getConfiguration(rootUri);
+    if (!config.hover.enabled || !config.platform.featureEnabled("hover"))
         return std::nullopt;
 
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
@@ -210,8 +209,10 @@ std::optional<lsp::Hover> WorkspaceFolder::hover(const lsp::HoverParams& params,
     if (Luau::isWithinComment(*sourceModule, position))
         return std::nullopt;
 
-    if (auto hover = platform->handleHover(*textDocument, *sourceModule, position))
-        return hover;
+    const bool platformHoverEnabled = config.platform.featureEnabled("hover.platform");
+    if (platformHoverEnabled)
+        if (auto hover = platform->handleHover(*textDocument, *sourceModule, position))
+            return hover;
 
     auto subject = resolveHoverSubject(*this, moduleName, *sourceModule, *module, position);
     if (!subject)
@@ -222,7 +223,10 @@ std::optional<lsp::Hover> WorkspaceFolder::hover(const lsp::HoverParams& params,
     logging::write(logging::Level::Debug, "requests.hover",
         "Resolved hover in " + moduleName + "; declaration kind " + std::to_string(static_cast<int>(subject->declaration.kind)) + "; literal " +
             (subject->literal ? "yes" : "no") + "; documentation " + subject->documentationSymbol.value_or("none"));
-    if (auto platformHover = platform->handleTypeHover(PlatformHoverContext{moduleName, *subject, config.hover.showTableKinds}))
-        return platformHover;
+    if (platformHoverEnabled)
+        if (auto platformHover = platform->handleTypeHover(PlatformHoverContext{moduleName, *subject, config.hover.showTableKinds}))
+            return platformHover;
+    if (!config.platform.featureEnabled("hover.standard"))
+        return std::nullopt;
     return lsp::Hover{{lsp::MarkupKind::Markdown, renderStandardHover(*subject, module, config.hover)}};
 }

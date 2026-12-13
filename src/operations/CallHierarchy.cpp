@@ -68,7 +68,11 @@ struct FindAllFunctionsVisitor : public Luau::AstVisitor
 
     bool visit(class Luau::AstStatLocalFunction* node) override
     {
-        funcs.emplace_back(FunctionName{node->name->name.value, std::nullopt}, node->location, node->name->location, node->func);
+        auto& function = funcs.emplace_back();
+        std::get<0>(function).first = node->name->name.value;
+        std::get<1>(function) = node->location;
+        std::get<2>(function) = node->name->location;
+        std::get<3>(function) = node->func;
         return true;
     }
 
@@ -110,6 +114,9 @@ struct FindAllCallsVisitor : public Luau::AstVisitor
 std::vector<lsp::CallHierarchyItem> WorkspaceFolder::prepareCallHierarchy(
     const lsp::CallHierarchyPrepareParams& params, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.callHierarchy"))
+        return {};
+
     // TODO: this is largely based off goto definition, maybe DRY?
 
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
@@ -185,6 +192,9 @@ std::vector<lsp::CallHierarchyItem> WorkspaceFolder::prepareCallHierarchy(
 
 std::vector<lsp::CallHierarchyIncomingCall> WorkspaceFolder::callHierarchyIncomingCalls(const lsp::CallHierarchyIncomingCallsParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.callHierarchy"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.item.uri);
 
     // NOTE: the text document in this case may not necessarily be managed
@@ -300,6 +310,9 @@ std::vector<lsp::CallHierarchyIncomingCall> WorkspaceFolder::callHierarchyIncomi
 }
 std::vector<lsp::CallHierarchyOutgoingCall> WorkspaceFolder::callHierarchyOutgoingCalls(const lsp::CallHierarchyOutgoingCallsParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.callHierarchy"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.item.uri);
 
     // NOTE: the text document in this case may not necessarily be managed

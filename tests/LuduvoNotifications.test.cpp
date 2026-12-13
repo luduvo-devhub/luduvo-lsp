@@ -84,7 +84,8 @@ TEST_CASE("notification sender suppresses popups and action prompts while retain
     CHECK(client.requestQueue.empty());
     CHECK_FALSE(sender.enabled("context.project.stale"));
     CHECK_FALSE(sender.enabled("context.updated"));
-    CHECK(sender.enabled("context.files.added"));
+    CHECK_FALSE(sender.enabled("context.files.added"));
+    CHECK(sender.enabled("slang.export.failed"));
 }
 
 TEST_CASE("notification sender allows explicit opt in and user requested prompts")

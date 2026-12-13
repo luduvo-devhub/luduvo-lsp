@@ -2,7 +2,9 @@
 #include "Fixture.h"
 #include "Platform/RobloxPlatform.hpp"
 #include "Platform/luduvo/LuduvoBindings.hpp"
+#include "Platform/luduvo/LuduvoDefinitionResolver.hpp"
 #include "Platform/luduvo/LuduvoResourceCatalog.hpp"
+#include "Platform/luduvo/context/LuduvoContextStore.hpp"
 #include "TempDir.h"
 #include "LuauFileUtils.hpp"
 
@@ -277,21 +279,42 @@ TEST_CASE("luduvo_platform_loads_bundled_definitions_without_client_files")
     LuduvoFixture fixture("luduvo_bundled_definitions");
     REQUIRE(fixture.client.definitionsFiles.empty());
     CHECK_EQ(fixture.config.platform.luduvo.dataDirectory, fixture.tempDir.path());
-    auto document = fixture.newDocument("luduvo-test.luau", R"(
+    auto document = fixture.newDocument("luduvo-test.server.luau", R"(
         --!strict
-        local entity: Instance = self
+        local entity: Entity = self
         entity.Anchored = true
-        local physics = game.Physics
+        local world = World
     )");
     auto result = fixture.workspace.frontend.check(fixture.workspace.fileResolver.getModuleName(document));
     REQUIRE(result.errors.empty());
 
-    auto badDocument = fixture.newDocument("luduvo-bad.luau", R"(
+    auto badDocument = fixture.newDocument("luduvo-bad.server.luau", R"(
         --!strict
         self.Anchored = "wrong"
     )");
     auto badResult = fixture.workspace.frontend.check(fixture.workspace.fileResolver.getModuleName(badDocument));
     REQUIRE_EQ(badResult.errors.size(), 1);
+}
+
+TEST_CASE("luduvo_world_query_does_not_match_wildcard_overloads_for_components")
+{
+    const std::string definitions = R"(
+        declare extern type WorldType with end
+        declare extern type Character with end
+        declare Component: { Character: { read _val: Character } }
+        declare World: WorldType & {
+            read Query: (<T>(a: { read _any: T }) -> { T }) & (<A>(a: { read _val: A }) -> { A }),
+        }
+    )";
+    LuduvoFixture fixture("luduvo_query_overloads", {}, definitions, definitions);
+    const auto document = fixture.newDocument("query.server.luau", R"(--!strict
+        local query = World.Query(Component.Character)
+        local ok: Character = query[1]
+        local bad: number = query[1]
+    )");
+    const auto result = fixture.workspace.checkStrict(fixture.workspace.fileResolver.getModuleName(document), nullptr);
+    REQUIRE_EQ(result.errors.size(), 1);
+    CHECK_EQ(result.errors.front().location.begin.line, 3);
 }
 
 TEST_CASE("luduvo_platform_ignores_unused_lifecycle_functions")
@@ -465,16 +488,8 @@ TEST_CASE("luduvo_is_the_default_platform")
 
 TEST_CASE("luduvo_platform_selects_server_and_client_types_from_file_names")
 {
-    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
-    TempDir temp("luduvo_surface_types");
-    TestClient client;
-    auto config = defaultTestClientConfiguration();
-    config.platform.type = LSPPlatformConfig::Luduvo;
-    config.platform.luduvo.dataDirectory = temp.path();
-    client.globalConfig = config;
-    WorkspaceFolder workspace(&client, "$LUDUVO_SURFACE_TEST", Uri::file(*Luau::FileUtils::getCurrentWorkingDirectory()), std::nullopt);
-    workspace.setupWithConfiguration(config);
-    workspace.isReady = true;
+    LuduvoFixture fixture("luduvo_surface_types", LuduvoFixture::Api::Legacy54);
+    auto& workspace = fixture.workspace;
 
     auto serverDocument = newDocument(workspace, "physics.server.luau", "--!strict\nlocal explode = game.Physics.Explode");
     auto clientDocument = newDocument(workspace, "physics.client.luau", "--!strict\nlocal explode = game.Physics.Explode");
@@ -490,17 +505,10 @@ TEST_CASE("luduvo_platform_selects_server_and_client_types_from_file_names")
 
 TEST_CASE("luduvo_platform_exposes_named_types_in_side_specific_environments")
 {
-    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
-    TempDir temp("luduvo_side_specific_named_types");
-    TestClient client;
     auto config = defaultTestClientConfiguration();
-    config.platform.type = LSPPlatformConfig::Luduvo;
-    config.platform.luduvo.dataDirectory = temp.path();
     config.platform.luduvo.definitions.exposePrivateTypes = true;
-    client.globalConfig = config;
-    WorkspaceFolder workspace(&client, "$LUDUVO_NAMED_TYPE_TEST", Uri::file(*Luau::FileUtils::getCurrentWorkingDirectory()), std::nullopt);
-    workspace.setupWithConfiguration(config);
-    workspace.isReady = true;
+    LuduvoFixture fixture("luduvo_side_specific_named_types", LuduvoFixture::Api::Legacy54, config);
+    auto& workspace = fixture.workspace;
 
     auto serverDocument = newDocument(
         workspace, "raycast.server.luau", "--!strict\nlocal hit: RaycastResult? = game.Physics.Raycast(Vector3.zero, Vector3.yAxis, 100)");
@@ -551,42 +559,51 @@ TEST_CASE("luduvo_platform_can_leave_private_definition_types_private")
 
 TEST_CASE("luduvo_platform_uses_configured_default_and_exact_script_suffixes")
 {
-    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
-    TempDir temp("luduvo_default_script_side");
-    TestClient client;
     auto config = defaultTestClientConfiguration();
-    config.platform.type = LSPPlatformConfig::Luduvo;
-    config.platform.luduvo.dataDirectory = temp.path();
-    config.platform.luduvo.definitions.defaultScriptSide = LuduvoScriptSide::Client;
-    client.globalConfig = config;
-    WorkspaceFolder workspace(&client, "$LUDUVO_DEFAULT_TEST", Uri::file(*Luau::FileUtils::getCurrentWorkingDirectory()), std::nullopt);
-    workspace.setupWithConfiguration(config);
-    workspace.isReady = true;
+    TempDir files("luduvo_default_environment_files");
+    const auto tools = files.write_child("tools.d.luau", "declare toolOnly: number");
+    auto& definitions = config.platform.luduvo.definitions;
+    definitions.defaultScriptSide = LuduvoScriptSide::Client;
+    definitions.defaultEnvironment = "tools";
+    definitions.environments["tools"] = {std::vector<std::string>{".tool.luau"}, tools};
 
-    auto plain = newDocument(workspace, "plain.luau", "--!strict\nlocal explode = game.Physics.Explode");
-    auto clientLast = newDocument(workspace, "mixed.server.client.luau", "return game.Physics");
-    auto serverLast = newDocument(workspace, "mixed.client.server.luau", "return game.Physics");
+    LuduvoFixture fixture("luduvo_default_environment", config,
+        "declare serverOnly: boolean", "declare clientOnly: boolean");
 
-    CHECK_EQ(workspace.frontend.check(workspace.fileResolver.getModuleName(plain)).errors.size(), 1);
-    CHECK_EQ(*workspace.fileResolver.getEnvironmentForModule(workspace.fileResolver.getModuleName(clientLast)), "LuduvoClient");
-    CHECK_EQ(*workspace.fileResolver.getEnvironmentForModule(workspace.fileResolver.getModuleName(serverLast)), "LuduvoServer");
+    const auto plain = fixture.newDocument("plain.luau", "--!strict\nlocal value: number = toolOnly");
+    const auto clientLast = fixture.newDocument("mixed.server.client.luau", "--!strict\nlocal value: boolean = clientOnly");
+    const auto serverLast = fixture.newDocument("mixed.client.server.luau", "--!strict\nlocal value: boolean = serverOnly");
+    auto& workspace = fixture.workspace;
+    const auto plainName = workspace.fileResolver.getModuleName(plain);
+    const auto clientName = workspace.fileResolver.getModuleName(clientLast);
+    const auto serverName = workspace.fileResolver.getModuleName(serverLast);
+
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(plainName), "LuduvoCustom:tools");
+    CHECK(workspace.checkSimple(plainName, {}).errors.empty());
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(clientName), "LuduvoClient");
+    CHECK(workspace.checkSimple(clientName, {}).errors.empty());
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(serverName), "LuduvoServer");
+    CHECK(workspace.checkSimple(serverName, {}).errors.empty());
+
+    auto& current = fixture.client.globalConfig;
+    current.platform.luduvo.definitions.defaultEnvironment.reset();
+    workspace.setupWithConfiguration(current);
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(plainName), "LuduvoClient");
+
+    current.platform.luduvo.definitions.defaultEnvironment = "plugin";
+    workspace.setupWithConfiguration(current);
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(plainName), "LuduvoPlugin");
+
+    current.platform.luduvo.definitions.defaultEnvironment = "typo";
+    workspace.setupWithConfiguration(current);
+    CHECK_EQ(workspace.fileResolver.getEnvironmentForModule(plainName), "LuduvoServer");
 }
 
 TEST_CASE("luduvo_platform_falls_back_when_configured_definitions_do_not_parse")
 {
-    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
-    TempDir temp("luduvo_definition_fallback");
-    const std::string badDefinitions = temp.write_child("bad-server.luau", "declare this is not Luau");
-
-    TestClient client;
-    auto config = defaultTestClientConfiguration();
-    config.platform.type = LSPPlatformConfig::Luduvo;
-    config.platform.luduvo.dataDirectory = temp.path();
-    config.platform.luduvo.definitions.serverOverride = badDefinitions;
-    client.globalConfig = config;
-    WorkspaceFolder workspace(&client, "$LUDUVO_FALLBACK_TEST", Uri::file(*Luau::FileUtils::getCurrentWorkingDirectory()), std::nullopt);
-    workspace.setupWithConfiguration(config);
-    workspace.isReady = true;
+    LuduvoFixture fixture("luduvo_definition_fallback", LuduvoFixture::Api::Legacy54, defaultTestClientConfiguration(), "declare this is not Luau");
+    auto& workspace = fixture.workspace;
+    auto& client = fixture.client;
 
     auto document = newDocument(workspace, "fallback.server.luau", "local explode = game.Physics.Explode");
     CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(document)).errors.empty());
@@ -639,6 +656,154 @@ TEST_CASE("luduvo_platform_prefers_installed_definitions_over_embedded_definitio
     CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(document)).errors.empty());
 }
 
+TEST_CASE("luduvo workspace selects declarations for its saved script API level")
+{
+    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_level_definitions");
+    temp.write_child("content/current", "18\n");
+    for (const char* file : {"luduvo.d.luau", "luduvo.client.d.luau"})
+    {
+        temp.write_child(std::string("content/versions/18/defs/") + file,
+            "-- Luduvo level 58 script API definitions (fixture)\ndeclare levelValue: string\n");
+        temp.write_child(std::string("content/versions/18/defs-legacy/") + file,
+            "-- Luduvo script API definitions (fixture)\ndeclare levelValue: number\n");
+    }
+
+    const auto legacy = Uri::file(temp.write_child("legacy/project.json", "{}")).parent().value();
+    const auto strict = Uri::file(temp.write_child("strict/project.json", "{}")).parent().value();
+    temp.write_child("Shared.luau", "--!strict\nreturn levelValue");
+    auto config = defaultTestClientConfiguration();
+    config.platform.type = LSPPlatformConfig::Luduvo;
+    config.platform.luduvo.dataDirectory = temp.path();
+    config.platform.luduvo.directories.context = temp.path() + "/context";
+    config.platform.luduvo.context.enabled = false;
+    luduvo::ContextStore store(config.platform.luduvo.directories.context);
+    luduvo::WorldDumpSnapshot snapshot;
+    snapshot.sceneFormat = 30;
+    snapshot.scriptApiLevel = 54;
+    REQUIRE(store.updateWorld(snapshot, "Legacy", legacy.fsPath()).success);
+    snapshot.scriptApiLevel = 58;
+    REQUIRE(store.updateWorld(snapshot, "Strict", strict.fsPath()).success);
+
+    TestClient client;
+    client.globalConfig = config;
+    WorkspaceFolder legacyWorkspace(&client, "Legacy", legacy, std::nullopt);
+    WorkspaceFolder strictWorkspace(&client, "Strict", strict, std::nullopt);
+    legacyWorkspace.setupWithConfiguration(config);
+    strictWorkspace.setupWithConfiguration(config);
+    auto check = [](WorkspaceFolder& workspace, const char* script)
+    {
+        workspace.isReady = true;
+        auto document = newDocument(workspace, "check.server.luau", script);
+        return workspace.frontend.check(workspace.fileResolver.getModuleName(document)).errors.empty();
+    };
+    CHECK(check(strictWorkspace, "--!strict\nlocal value: string = require('../Shared')"));
+    CHECK(check(legacyWorkspace, "--!strict\nlocal value: number = require('../Shared')"));
+
+    config.platform.luduvo.definitions.scriptApiLevel = 58;
+    WorkspaceFolder migrationWorkspace(&client, "Migration", legacy, std::nullopt);
+    migrationWorkspace.setupWithConfiguration(config);
+    CHECK(check(migrationWorkspace, "--!strict\nlocal value: string = require('../Shared')"));
+
+    const auto candidates = resolveLuduvoDefinitionCandidates(LuduvoDefinitionKind::Server, config.platform.luduvo,
+        "-- Luduvo level 58 script API definitions (fixture)\ndeclare strictOnly: string\n", 54);
+    REQUIRE_EQ(candidates.size(), 1);
+    REQUIRE(candidates.front().source);
+    CHECK(candidates.front().source->find("levelValue: number") != std::string::npos);
+}
+
+TEST_CASE("luduvo uses archived API 54 declarations when local declarations are unavailable")
+{
+    auto config = defaultTestClientConfiguration();
+    config.platform.luduvo.definitions.scriptApiLevel = 54;
+    LuduvoFixture fixture("luduvo_embedded_api54", config);
+    for (const char* script : {"embedded.server.luau", "embedded.client.luau"})
+    {
+        CAPTURE(script);
+        const auto document = fixture.newDocument(script, R"(
+            --!strict
+            local events: EventTable = game.EventTable("Embedded")
+        )");
+        CHECK(fixture.workspace.frontend.check(fixture.workspace.fileResolver.getModuleName(document)).errors.empty());
+    }
+}
+
+TEST_CASE("luduvo prefers matching declarations and keeps a fallback for newer script API levels")
+{
+    TempDir temp("luduvo_future_api_level");
+    temp.write_child("content/current", "25\n");
+    const auto write = [&](uint32_t level, const std::string& directory)
+    {
+        return temp.write_child(directory + "/luduvo.d.luau",
+            "-- Luduvo level " + std::to_string(level) + " script API definitions (fixture)\ndeclare check: number\n");
+    };
+    const auto project = write(58, "project");
+    write(60, "content/versions/25/defs60"); // Obsolete directory must be ignored.
+    const auto api62 = write(62, "content/versions/25/defs");
+    const auto legacy = temp.write_child("content/versions/25/defs-legacy/luduvo.d.luau",
+        "-- Luduvo script API definitions (fixture)\ndeclare legacy: number\n");
+    ClientLuduvoConfiguration config;
+    config.dataDirectory = temp.path();
+    const auto candidates = [&](uint32_t level)
+    {
+        return resolveLuduvoDefinitionCandidates(LuduvoDefinitionKind::Server, config, "", level, temp.path() + "/project");
+    };
+    REQUIRE_EQ(candidates(58).front().sourceUri, Uri::file(project));
+    REQUIRE_EQ(candidates(60).front().sourceUri, Uri::file(project));
+    REQUIRE_EQ(candidates(62).front().sourceUri, Uri::file(api62));
+    const auto future = candidates(63);
+    REQUIRE_EQ(future.front().sourceUri, Uri::file(api62));
+    CHECK(future.front().label.find("script API 62 fallback for 63") != std::string::npos);
+    REQUIRE_EQ(candidates(54).front().sourceUri, Uri::file(legacy));
+}
+
+TEST_CASE("luduvo discovers project declarations and selects custom environments by suffix")
+{
+    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_project_declarations");
+    temp.write_child("content/current", "18\n");
+    temp.write_child("content/versions/18/defs/luduvo.d.luau",
+        "-- Luduvo level 58 script API definitions (fixture)\ndeclare serverOnly: number\n");
+    temp.write_child("content/versions/18/defs/luduvo.client.d.luau",
+        "-- Luduvo level 58 script API definitions (fixture)\ndeclare clientOnly: number\n");
+    temp.write_child("luduvo.d.luau",
+        "-- Luduvo level 58 script API definitions (fixture)\ndeclare serverOnly: string\n"
+        "export type Entity = { Name: string }\ndeclare self: Entity\n");
+    temp.write_child("custom.d.luau", "declare toolsOnly: boolean\n");
+    temp.write_child("scripts/settings.luau", "return 1");
+    temp.write_child("content/versions/18/stdlib/health.luau", "return { Max = 100 }");
+    TestClient client;
+    auto config = defaultTestClientConfiguration();
+    config.platform.type = LSPPlatformConfig::Luduvo;
+    config.platform.luduvo.context.enabled = false;
+    config.platform.luduvo.dataDirectory = temp.path();
+    config.platform.luduvo.definitions.scriptApiLevel = 58;
+    config.platform.luduvo.definitions.environments["tools"] = {std::vector<std::string>{".tool.luau"}, "custom.d.luau"};
+    client.globalConfig = config;
+    WorkspaceFolder workspace(&client, "Declarations", Uri::file(temp.path()), std::nullopt);
+    workspace.setupWithConfiguration(config);
+    workspace.isReady = true;
+
+    const auto server = newDocument(workspace, "check.server.luau", "--!strict\nlocal value: string = serverOnly");
+    const auto tools = newDocument(workspace, "check.tool.luau",
+        "--!strict\nlocal value: boolean = toolsOnly\nlocal health: number = require('@luduvo/health').Max\n"
+        "local settings: number = require('@scripts/settings')");
+    CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(server)).errors.empty());
+    CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(tools)).errors.empty());
+    for (const char* path : {"scripts/Shared.luau", "scripts/autorun/Startup.server.luau"})
+    {
+        const auto script = newDocument(workspace, path, "--!strict\nlocal value: nil = self");
+        CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(script)).errors.empty());
+    }
+    const auto attached = newDocument(workspace, "scripts/Attached.server.luau", "--!strict\nlocal entity: Entity = self");
+    CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(attached)).errors.empty());
+
+    const auto candidates = resolveLuduvoDefinitionCandidates(
+        LuduvoDefinitionKind::Server, config.platform.luduvo, "", 54, temp.path());
+    REQUIRE_FALSE(candidates.empty());
+    CHECK_FALSE(candidates.front().source);
+}
+
 TEST_CASE("luduvo_platform_prefers_configured_definitions_over_installed_definitions")
 {
     ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
@@ -664,6 +829,165 @@ TEST_CASE("luduvo_platform_prefers_configured_definitions_over_installed_definit
     auto unknown = Luau::get<Luau::UnknownSymbol>(result.errors[0]);
     REQUIRE(unknown);
     CHECK_EQ(unknown->name, "installedServerOnly");
+}
+
+TEST_CASE("luduvo configures built-in declaration environments without pinning both to files")
+{
+    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_builtin_environments");
+    temp.write_child("content/current", "fixture\n");
+    temp.write_child("content/versions/fixture/defs-legacy/luduvo.client.d.luau",
+        "-- Luduvo script API definitions (fixture)\ndeclare clientOnly: number\n");
+    temp.write_child("server.d.luau", "declare serverOnly: string\n");
+    const auto oldOverride = temp.write_child("old-server.d.luau", "declare serverOnly: boolean\n");
+
+    TestClient client;
+    auto config = defaultTestClientConfiguration();
+    config.platform.type = LSPPlatformConfig::Luduvo;
+    config.platform.luduvo.dataDirectory = temp.path();
+    config.platform.luduvo.definitions = json::parse(R"({
+        "scriptApiLevel": 54,
+        "environments": {
+            "server": { "file": "server.d.luau" },
+            "client": { "suffixes": [".frontend.luau"] }
+        }
+    })").get<ClientLuduvoDefinitionsConfiguration>();
+    config.platform.luduvo.definitions.serverOverride = oldOverride;
+    client.globalConfig = config;
+    WorkspaceFolder workspace(&client, "Built-in environments", Uri::file(temp.path()), std::nullopt);
+    workspace.setupWithConfiguration(config);
+    workspace.isReady = true;
+
+    for (const auto* filename : {"check.server.lua", "check.server.luau", "check.client.luau"})
+    {
+        const auto document = newDocument(workspace, filename, "--!strict\nlocal value: string = serverOnly");
+        const auto module = workspace.fileResolver.getModuleName(document);
+        CHECK_EQ(workspace.platform->getEnvironmentForModule(module), "LuduvoServer");
+        CHECK(workspace.frontend.check(module).errors.empty());
+    }
+    const auto document = newDocument(workspace, "check.frontend.luau", "--!strict\nlocal value: number = clientOnly");
+    const auto module = workspace.fileResolver.getModuleName(document);
+    CHECK_EQ(workspace.platform->getEnvironmentForModule(module), "LuduvoClient");
+    CHECK(workspace.frontend.check(module).errors.empty());
+}
+
+TEST_CASE("luduvo loads plugin declarations on top of the selected server API")
+{
+    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_plugin_environment");
+    temp.write_child("server.d.luau",
+        "declare extern type Entity with end\n"
+        "declare extern type vector with end\n"
+        "declare self: Entity\n"
+        "declare serverOnly: number\n");
+
+    TestClient client;
+    auto config = defaultTestClientConfiguration();
+    config.platform.type = LSPPlatformConfig::Luduvo;
+    config.platform.luduvo.dataDirectory = temp.path();
+    config.platform.luduvo.definitions.scriptApiLevel = 58;
+    config.platform.luduvo.definitions.environments["server"].file = "server.d.luau";
+    config.platform.luduvo.definitions.serverOverride = temp.write_child("old-server.d.luau", "declare serverOnly: boolean");
+    client.globalConfig = config;
+
+    WorkspaceFolder workspace(&client, "Plugin declarations", Uri::file(temp.path()), std::nullopt);
+    workspace.setupWithConfiguration(config);
+    workspace.isReady = true;
+
+    for (const auto* filename : {"plugins/tool/init.lua", "tool.plugin.luau", "tool.plugins.luau"})
+    {
+        CAPTURE(filename);
+        const auto document = newDocument(workspace, filename, "--!strict\n"
+            "local function create(ctx: PluginContext): Entity?\n"
+            "    local edit = ctx.Edit\n"
+            "    if edit then return edit:Create(\"Part\", {}) end\n"
+            "    return nil\n"
+            "end\n"
+            "local level: number = serverOnly\n"
+            "local selected: Plugin = plugin\n"
+            "local noSelf: nil = self\n");
+        const auto module = workspace.fileResolver.getModuleName(document);
+        CHECK_EQ(workspace.platform->getEnvironmentForModule(module), "LuduvoPlugin");
+        const auto diagnostics = workspace.checkSimple(module, {}).errors;
+        for (const auto& error : diagnostics)
+            INFO(Luau::toString(error));
+        CHECK(diagnostics.empty());
+    }
+
+    for (const auto* filename : {"scripts/regular.server.luau", "scripts/tool/init.lua"})
+    {
+        const auto document = newDocument(workspace, filename, "--!strict\nlocal selected = plugin");
+        const auto module = workspace.fileResolver.getModuleName(document);
+        CHECK_EQ(workspace.platform->getEnvironmentForModule(module), "LuduvoServer");
+        CHECK_EQ(workspace.checkSimple(module, {}).errors.size(), 1);
+    }
+}
+
+TEST_CASE("luduvo bundled documentation follows the workspace API level and feature flags")
+{
+    ScopedFastFlag solverFlag{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_versioned_documentation");
+    const auto legacy = temp.write_child("legacy/project.json", "{}");
+    const auto modern = temp.write_child("modern/project.json", "{}");
+    const auto definitions = temp.write_child("global.d.luau", "declare placeholder: boolean");
+    TestClient client;
+
+    const auto configure = [&](WorkspaceFolder& workspace, uint32_t level,
+                               std::optional<std::pair<uint32_t, bool>> catalogOverride = std::nullopt, bool bundled = true)
+    {
+        auto config = defaultTestClientConfiguration();
+        config.platform.type = LSPPlatformConfig::Luduvo;
+        config.platform.luduvo.dataDirectory = temp.path();
+        config.platform.luduvo.definitions.scriptApiLevel = level;
+        config.platform.luduvo.definitions.serverOverride = definitions;
+        config.platform.luduvo.definitions.clientOverride = definitions;
+        config.platform.features.categories["documentation.luduvo"] = bundled;
+        if (catalogOverride)
+            config.platform.features.categories["documentation.luduvo." + std::to_string(catalogOverride->first)] = catalogOverride->second;
+        client.globalConfig = config;
+        workspace.setupWithConfiguration(config);
+    };
+
+    WorkspaceFolder oldWorkspace(&client, "Legacy docs", *Uri::file(legacy).parent(), std::nullopt);
+    WorkspaceFolder newWorkspace(&client, "Modern docs", *Uri::file(modern).parent(), std::nullopt);
+    configure(oldWorkspace, 54, std::nullopt);
+    configure(newWorkspace, 61);
+
+    const auto event = "@luduvo/server/global/game.EventTable";
+    const auto net = "@luduvo/server/global/Net";
+    CHECK(oldWorkspace.documentationForSymbol(event));
+    CHECK_FALSE(oldWorkspace.documentationForSymbol(net));
+    CHECK_FALSE(newWorkspace.documentationForSymbol(event));
+    CHECK(newWorkspace.documentationForSymbol(net));
+
+    WorkspaceFolder forcedWorkspace(&client, "Forced legacy docs", *Uri::file(modern).parent(), std::nullopt);
+    configure(forcedWorkspace, 58, std::pair{54u, true});
+    CHECK(forcedWorkspace.printDocumentationForSymbol(event));
+    CHECK_FALSE(forcedWorkspace.printDocumentationForSymbol(net));
+    CHECK(newWorkspace.documentationForSymbol(net));
+
+    WorkspaceFolder disabledWorkspace(&client, "Disabled bundled docs", *Uri::file(legacy).parent(), std::nullopt);
+    configure(disabledWorkspace, 54, std::pair{54u, true}, false);
+    CHECK_FALSE(disabledWorkspace.documentationForSymbol(event));
+
+    WorkspaceFolder excludedWorkspace(&client, "Excluded API 58 docs", *Uri::file(modern).parent(), std::nullopt);
+    configure(excludedWorkspace, 58, std::pair{58u, false});
+    CHECK_FALSE(excludedWorkspace.documentationForSymbol(event));
+    CHECK_FALSE(excludedWorkspace.documentationForSymbol(net));
+
+    Luau::DenseHashMap<std::string, Luau::DocumentationSymbol> overloads;
+    overloads["() -> ()"] = event;
+    client.documentation["@custom/overloaded"] = Luau::OverloadedFunctionDocumentation{std::move(overloads)};
+    const auto overload = oldWorkspace.printDocumentationForSymbol("@custom/overloaded");
+    REQUIRE(overload);
+    CHECK_FALSE(overload->empty());
+
+    client.documentation[event] = Luau::BasicDocumentation{"User documentation"};
+    client.documentationMetadata[event].deprecated = true;
+    const auto custom = oldWorkspace.documentationForSymbol(event);
+    REQUIRE(custom);
+    CHECK_EQ(custom->markdown, "User documentation");
+    CHECK(custom->deprecated);
 }
 
 TEST_CASE("luduvo_global_definitions_policy_selects_definition_sources")
@@ -702,7 +1026,7 @@ TEST_CASE("luduvo_global_definitions_policy_selects_definition_sources")
         workspace.setupWithConfiguration(config);
         workspace.isReady = true;
 
-        auto luduvoDocument = newDocument(workspace, "policy.server.luau", "local physics = game.Physics");
+        auto luduvoDocument = newDocument(workspace, "policy.server.luau", "local physics = Physics");
         auto customDocument = newDocument(workspace, "policy-custom.server.luau", "local value: string = customDefinitionOnly");
         CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(luduvoDocument)).errors.empty() == testCase.hasLuduvo);
         CHECK(workspace.frontend.check(workspace.fileResolver.getModuleName(customDocument)).errors.empty() == testCase.hasDefinitionFiles);

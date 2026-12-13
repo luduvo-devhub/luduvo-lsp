@@ -1,5 +1,6 @@
 #include "Platform/luduvo/schema/LuduvoSchemaIndex.hpp"
 #include "LSP/AtomicFile.hpp"
+#include "Platform/LSPPlatform.hpp"
 #include "Luau/Parser.h"
 #include "LuauFileUtils.hpp"
 #include <algorithm>
@@ -143,6 +144,78 @@ struct Extractor : Luau::AstVisitor
         statement->value->visit(this);
         return false;
     }
+    SchemaField componentField(std::string name, const Luau::AstExpr* expression) const
+    {
+        SchemaField field;
+        field.name = std::move(name);
+        field.line = expression->location.begin.line;
+        field.column = expression->location.begin.column;
+        field.expression = snippet(source, expression->location);
+        const auto value = syntax.value(expression);
+        if (value->is<Luau::AstExprConstantBool>())
+            field.type = "boolean";
+        else if (value->is<Luau::AstExprConstantNumber>())
+            field.type = "number";
+        else if (value->is<Luau::AstExprConstantString>())
+            field.type = "string";
+        else if (const auto call = value->as<Luau::AstExprCall>())
+        {
+            const auto constructor = syntax.symbol(call->func);
+            if (constructor == "Field.Entity")
+                field.type = "Entity";
+            else if ((constructor == "Field.Optional" || constructor == "Field.List") && call->args.size > 0)
+            {
+                const auto inner = componentField({}, call->args.data[0]);
+                field.optional = constructor == "Field.Optional";
+                field.type = field.optional ? inner.type : "{" + inner.type + "}";
+            }
+            else if (constructor == "Vector3.new")
+                field.type = "Vector3";
+            else if (constructor == "Vector2.new")
+                field.type = "Vector2";
+            else if (constructor == "Color.new" || constructor == "Color.fromRGB")
+                field.type = "Color";
+            else if (constructor == "Rotation.new")
+                field.type = "Rotation";
+        }
+        return field;
+    }
+
+    void observeComponent(const Luau::AstExprCall& call)
+    {
+        if (call.args.size == 0)
+            return;
+        const auto name = stringValue(syntax, call.args.data[0]);
+        if (!name || name->empty())
+            return;
+        ComponentSchema component;
+        component.name = *name;
+        component.line = call.location.begin.line;
+        const auto defaults = call.args.size > 1 ? syntax.value(call.args.data[1]) : nullptr;
+        if (!defaults || defaults->is<Luau::AstExprConstantNil>())
+            component.form = ComponentSchema::Form::Tag;
+        else if (const auto fields = defaults->as<Luau::AstExprTable>())
+        {
+            component.form = ComponentSchema::Form::Record;
+            for (const auto& field : fields->items)
+                if (field.key)
+                    if (const auto key = stringValue(syntax, field.key))
+                        component.fields.push_back(componentField(*key, field.value));
+        }
+        else
+        {
+            component.value = componentField(*name, call.args.data[1]);
+            if (component.value->type != "any")
+                component.form = ComponentSchema::Form::Value;
+        }
+        if (call.args.size > 2)
+            if (const auto options = syntax.value(call.args.data[2])->as<Luau::AstExprTable>())
+                for (const auto& option : options->items)
+                    if (option.key && stringValue(syntax, option.key) == "Scope")
+                        component.scope = stringValue(syntax, option.value).value_or("");
+        result.components.push_back(std::move(component));
+    }
+
     bool visit(Luau::AstExprCall* call) override
     {
         const auto symbol = syntax.symbol(call->func);
@@ -151,6 +224,8 @@ struct Extractor : Luau::AstVisitor
             if (auto path = stringValue(syntax, call->args.data[0]))
                 result.imports.push_back(*path);
         }
+        if (symbol == "World.DefineComponent")
+            observeComponent(*call);
         if (symbol != "game.EventTable" || call->args.size < 3)
             return true;
         const auto name = stringValue(syntax, call->args.data[0]);
@@ -294,6 +369,147 @@ std::string schemaFingerprint(std::string_view source)
     result << std::hex << value;
     return result.str();
 }
+static std::optional<std::string> netFieldType(const SchemaSyntax& syntax, const Luau::AstExpr* expression, unsigned depth = 0)
+{
+    if (depth >= 16)
+        return std::nullopt;
+    const auto value = syntax.value(expression);
+    if (!value)
+        return std::nullopt;
+    if (value->is<Luau::AstExprConstantNumber>())
+        return "number";
+    if (const auto unary = value->as<Luau::AstExprUnary>(); unary && unary->op == Luau::AstExprUnary::Op::Minus &&
+        unary->expr->is<Luau::AstExprConstantNumber>())
+        return "number";
+    if (value->is<Luau::AstExprConstantBool>())
+        return "boolean";
+    if (value->is<Luau::AstExprConstantString>())
+        return "string";
+    if (const auto call = value->as<Luau::AstExprCall>())
+    {
+        const auto constructor = syntax.symbol(call->func);
+        if (constructor == "Field.Entity" && call->args.size == 0)
+            return "Entity";
+        if ((constructor == "Field.Optional" || constructor == "Field.List") && call->args.size == 1)
+            if (const auto inner = netFieldType(syntax, call->args.data[0], depth + 1))
+                return (constructor == "Field.List" ? "list<" : "optional<") + *inner + ">";
+        for (const std::string_view type : {"Vector2", "Vector3", "Rotation", "Color", "UIVector"})
+            if (constructor == std::string(type) + ".new")
+                return std::string(type);
+    }
+    return std::nullopt;
+}
+
+std::vector<NetDeclaration> extractNetDeclarations(Luau::AstStatBlock* root, const SchemaSyntax& syntax)
+{
+    struct Collector : Luau::AstVisitor
+    {
+        Luau::AstStatBlock* root;
+        const SchemaSyntax& syntax;
+        std::vector<NetDeclaration> declarations;
+        Collector(Luau::AstStatBlock* root, const SchemaSyntax& syntax)
+            : root(root)
+            , syntax(syntax)
+        {
+        }
+        bool visit(Luau::AstStatBlock* block) override { return block == root; }
+        bool visit(Luau::AstExprFunction*) override { return false; }
+        bool visit(Luau::AstExprIfElse*) override { return false; }
+        bool visit(Luau::AstExprBinary* expression) override
+        {
+            return expression->op != Luau::AstExprBinary::Op::And && expression->op != Luau::AstExprBinary::Op::Or;
+        }
+        bool visit(Luau::AstExprCall* call) override
+        {
+            const auto symbol = syntax.symbol(call->func);
+            if (call->self || (symbol != "Net.ToServer" && symbol != "Net.ToClients") || call->args.size == 0 || call->args.size > 3)
+                return true;
+            const auto name = stringValue(syntax, call->args.data[0]);
+            if (!name || name->empty())
+                return true;
+            const auto position = call->args.data[0]->location.begin;
+            NetDeclaration message{*name, symbol->substr(4), position.line, position.column};
+            message.fields.emplace();
+            if (call->args.size >= 2 && !unwrap(call->args.data[1])->is<Luau::AstExprConstantNil>())
+            {
+                // Only inline tables establish a closed schema. A local table can be mutated without rebinding it.
+                const auto fields = unwrap(call->args.data[1])->as<Luau::AstExprTable>();
+                if (!fields)
+                    message.fields.reset();
+                else
+                    for (const auto& field : fields->items)
+                    {
+                        const auto key = field.key ? stringValue(syntax, field.key) : std::nullopt;
+                        const auto type = netFieldType(syntax, field.value);
+                        if (!key || !type || !message.fields->emplace(*key, *type).second)
+                        {
+                            message.fields.reset();
+                            break;
+                        }
+                    }
+            }
+            message.reliable = true;
+            message.timing = "Arrival";
+            if (call->args.size == 3 && !unwrap(call->args.data[2])->is<Luau::AstExprConstantNil>())
+            {
+                const auto options = unwrap(call->args.data[2])->as<Luau::AstExprTable>();
+                if (!options)
+                {
+                    message.reliable.reset();
+                    message.timing.reset();
+                }
+                else
+                    for (const auto& option : options->items)
+                    {
+                        const auto key = option.key ? stringValue(syntax, option.key) : std::nullopt;
+                        const auto value = syntax.value(option.value);
+                        if (!key)
+                        {
+                            message.reliable.reset();
+                            message.timing.reset();
+                            break;
+                        }
+                        if (*key == "Reliable")
+                        {
+                            const auto literal = value->as<Luau::AstExprConstantBool>();
+                            message.reliable = literal ? std::optional<bool>(literal->value) : std::nullopt;
+                        }
+                        else if (*key == "Timing")
+                            message.timing = stringValue(syntax, value);
+                    }
+            }
+            declarations.push_back(std::move(message));
+            return true;
+        }
+    } collector(root, syntax);
+    root->visit(&collector);
+    return collector.declarations;
+}
+
+std::optional<std::string> netDeclarationConflict(const NetDeclaration& a, const NetDeclaration& b)
+{
+    if (a.direction != b.direction)
+        return "direction differs (" + a.direction + " vs " + b.direction + ")";
+    if (a.reliable && b.reliable && a.reliable != b.reliable)
+        return "Reliable differs";
+    if (a.direction == "ToServer" && a.timing && b.timing && a.timing != b.timing)
+        return "Timing differs (" + *a.timing + " vs " + *b.timing + ")";
+    if (!a.fields || !b.fields)
+        return std::nullopt;
+    if (a.fields->size() != b.fields->size())
+        return "field count differs (" + std::to_string(a.fields->size()) + " vs " + std::to_string(b.fields->size()) + ")";
+    // Local registration accepts renamed fields with the same types. Compare named types only when the keys agree.
+    if (std::any_of(a.fields->begin(), a.fields->end(), [&](const auto& field) { return !b.fields->count(field.first); }))
+        return std::nullopt;
+    for (const auto& [name, type] : *a.fields)
+    {
+        const auto& other = b.fields->at(name);
+        if (type != other)
+            return "field '" + name + "' differs (" + type + " vs " + other + ")";
+    }
+    return std::nullopt;
+}
+
 ScriptSchema extractScriptSchema(const std::string& path, std::string_view source, bool unsaved)
 {
     ScriptSchema result;
@@ -311,9 +527,25 @@ ScriptSchema extractScriptSchema(const std::string& path, std::string_view sourc
         SchemaSyntax syntax(parsed.root);
         Extractor visitor(result, syntax, source);
         parsed.root->visit(&visitor);
+        result.messages = extractNetDeclarations(parsed.root, syntax);
     }
     return result;
 }
+std::map<std::string, const ComponentSchema*> visibleComponentSchemas(const ProjectSchemas& project, bool clientScript)
+{
+    std::map<std::string, const ComponentSchema*> components;
+    for (const auto& [_, script] : project.scripts)
+        for (const auto& component : script.components)
+        {
+            if ((clientScript && component.scope == "Server") || (!clientScript && component.scope == "Client"))
+                continue;
+            const auto [it, inserted] = components.try_emplace(component.name, &component);
+            if (!inserted)
+                it->second = nullptr;
+        }
+    return components;
+}
+
 std::set<std::string> eventSchemaNames(const ProjectSchemas& project)
 {
     std::set<std::string> result;
@@ -352,7 +584,7 @@ std::vector<FieldObservation> eventSchemaFields(const ProjectSchemas& project, c
                     result.push_back({field, script.first, script.second.unsaved});
     return result;
 }
-std::vector<FieldObservation> handleSchemaFields(const ProjectSchemas& project, const std::string& script)
+std::vector<FieldObservation> handleSchemaFields(const ProjectSchemas& project, const std::string& script, bool capturedOnly)
 {
     if (const auto live = project.capturedHandles.find(script); live != project.capturedHandles.end())
     {
@@ -361,6 +593,8 @@ std::vector<FieldObservation> handleSchemaFields(const ProjectSchemas& project, 
             fields.push_back({SchemaField{name, "Instance", {}}, script, false});
         return fields;
     }
+    if (capturedOnly)
+        return {};
     std::set<uint64_t> attached;
     const auto current = project.attachments.find(script);
     if (current != project.attachments.end())
@@ -433,6 +667,7 @@ ProjectSchemas collectProjectSchemas(const ContextProject& project, const std::o
     if (snapshot)
         result.capturedHandles = snapshot->scriptHandles;
     result.capturedAt = snapshot ? snapshot->capturedAtUnixMs : 0;
+    result.liveHierarchyCapturedAt = snapshot ? snapshot->liveHierarchyCapturedAt : 0;
     result.inputSource = snapshot ? snapshot->inputSource : WorldDumpSource{};
     result.exportPath = projectTypesPath(project.directory);
     if (previous)
@@ -477,10 +712,17 @@ ProjectSchemas collectProjectSchemas(const ContextProject& project, const std::o
                 paths.insert(path);
                 result.attachments[path].push_back({instance.nodeId, instance.instanceId, instancePath(instance)});
             }
-    for (const auto& raw : paths)
+    const auto stdlib = Uri::file(coreDirectory).resolvePath("stdlib");
+    const auto exported = normalizeContextPath(result.exportPath);
+    Luau::Config aliases;
+    if (!coreDirectory.empty())
+        aliases.setAlias("luduvo", stdlib.fsPath(), project.directory);
+    std::vector<std::string> pending(paths.begin(), paths.end());
+    std::set<std::string> visited;
+    for (size_t i = 0; i < pending.size(); ++i)
     {
-        const auto path = resolve(raw);
-        if (path == normalizeContextPath(result.exportPath) || path.find("core://") == 0)
+        const auto path = resolve(pending[i]);
+        if (path == exported || path.find("core://") == 0 || !visited.insert(path).second)
             continue;
         const auto source = reader ? reader(path) : Luau::FileUtils::readFile(path);
         if (!source)
@@ -493,7 +735,24 @@ ProjectSchemas collectProjectSchemas(const ContextProject& project, const std::o
             result.scripts[path] = extractScriptSchema(path, *source);
             result.updatedAt = schemaTimeNow();
         }
-        result.scripts[path].builtin = coreScripts.count(path) != 0;
+        const auto scriptUri = Uri::file(path);
+        const bool bundled = !coreDirectory.empty() && stdlib.isAncestorOf(scriptUri);
+        auto& schema = result.scripts[path];
+        schema.builtin = bundled || coreScripts.count(path) != 0;
+        if (coreDirectory.empty())
+            continue;
+        for (const auto& imported : schema.imports)
+        {
+            auto target = resolveAlias(imported, aliases, scriptUri);
+            if (!target && bundled && (imported.rfind("./", 0) == 0 || imported.rfind("../", 0) == 0))
+                if (const auto parent = scriptUri.parent())
+                    target = parent->resolvePath(imported);
+            if (!target)
+                continue;
+            const auto file = resolveRequireFileUri(*target);
+            if (stdlib.isAncestorOf(file))
+                pending.push_back(file.fsPath());
+        }
     }
     if (!result.updatedAt || (previous && result.scripts.size() != previous->scripts.size()))
         result.updatedAt = schemaTimeNow();

@@ -127,6 +127,9 @@ std::vector<Luau::RequireAlias> SourcemapAwareFileRequireNode::getAvailableAlias
 
 std::unique_ptr<Luau::RequireNode> RobloxStringRequireSuggester::getNode(const Luau::ModuleName& name) const
 {
+    if (!workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("completion.requirePaths"))
+        return nullptr;
+
     auto config = std::make_shared<const Luau::Config>(configResolver->getConfig(name, workspaceFolder->limits));
 
     if (auto it = platform->virtualPathsToSourceNodes.find(name); it != platform->virtualPathsToSourceNodes.end())

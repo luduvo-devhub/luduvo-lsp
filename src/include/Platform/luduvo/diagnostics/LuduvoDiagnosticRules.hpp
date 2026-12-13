@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LuduvoDiagnostics.hpp"
+#include "Platform/luduvo/LuduvoApiProfile.hpp"
 
 #include <string_view>
 #include <variant>
@@ -13,6 +14,8 @@ struct RuleMetadata
     std::string_view id;
     LuduvoDiagnosticSeverity defaultSeverity;
     std::string_view description;
+    bool enabledByDefault = true;
+    LuduvoApiFeature api = LuduvoApiFeature::Any;
 };
 
 struct MinimumArguments
@@ -33,6 +36,7 @@ struct RawFinding
 {
     Luau::Location location;
     std::string message;
+    std::optional<lsp::DiagnosticRelatedInformation> related = std::nullopt;
 };
 
 class DiagnosticReporter
@@ -41,7 +45,8 @@ class DiagnosticReporter
 
 public:
     explicit DiagnosticReporter(std::vector<RawFinding>& findings);
-    void report(const Luau::Location& location, std::string message);
+    void report(const Luau::Location& location, std::string message,
+        std::optional<lsp::DiagnosticRelatedInformation> related = std::nullopt);
 };
 
 using AnalyzeCustomRule = void (*)(const LuduvoDiagnosticContext&, DiagnosticReporter&);

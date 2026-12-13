@@ -78,7 +78,7 @@ bool hasLuduvoTypeIdentity(Luau::TypeId type)
         if (getLuduvoSymbolIdentity(type->documentationSymbol))
             return true;
         if (const auto module = Luau::getDefinitionModuleName(type))
-            return *module == "@luduvo/server" || *module == "@luduvo/client";
+            return *module == "@luduvo/server" || *module == "@luduvo/client" || *module == "@luduvo/plugin";
     }
     if (const auto unionType = Luau::get<Luau::UnionType>(type))
         return std::any_of(unionType->options.begin(), unionType->options.end(), hasLuduvoTypeIdentity);
@@ -271,6 +271,8 @@ std::optional<std::string> retargetDocumentationSymbol(
         symbol.remove_prefix(serverPrefix.size());
     else if (symbol.substr(0, clientPrefix.size()) == clientPrefix)
         symbol.remove_prefix(clientPrefix.size());
+    else
+        return documentationSymbol;
     return std::string(replacement) + std::string(symbol);
 }
 static std::string renderLuduvoUnionWithoutDuplicateMembers(Luau::TypeId type, Luau::ToStringOptions& options)
@@ -640,6 +642,7 @@ std::vector<RichHoverOverload> makeRichHoverOverloads(Luau::TypeId type, const D
             declarationName = *receiverName + (methodCall ? ":" : ".") + target.name;
 
         Luau::ToStringOptions callableOptions = options;
+        callableOptions.exhaustive = false;
         callableOptions.hideTableAliasExpansions = true;
         std::string signature = Luau::toStringNamedFunction(declarationName, *functions[index], callableOptions);
         if (renderAsMember && methodCall)

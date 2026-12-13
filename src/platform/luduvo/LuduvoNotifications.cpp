@@ -21,23 +21,33 @@ static std::string_view logCategory(std::string_view id)
         return "helper.autodump";
     if (id.find("types.export") == 0)
         return "context.exports";
+    if (id.find("slang.export") == 0)
+        return "slang.export";
     return "context";
 }
 
-NotificationSender::NotificationSender(Client* client, ClientLuduvoNotificationConfiguration overrides)
+NotificationSender::NotificationSender(
+    Client* client, ClientLuduvoNotificationConfiguration overrides, settings::CategoryConfiguration<bool> features)
     : client(client)
     , overrides(std::move(overrides))
+    , features(std::move(features))
 {
+}
+
+bool NotificationSender::available(std::string_view id) const
+{
+    return features.resolve("notifications." + std::string(id), true);
 }
 
 bool NotificationSender::enabled(std::string_view id) const
 {
-    if (client && client->isNotificationSuppressed(id))
+    if (!available(id) || (client && client->isNotificationSuppressed(id)))
         return false;
-    const bool registeredDefault = id == "context.tracking.started" || id == "context.files.added" || id == "context.autodump.failed" ||
+    const bool registeredDefault = id == "context.tracking.started" || id == "context.autodump.failed" ||
                                    id == "context.refresh.required" || id == "context.selection.required" || id == "context.error" ||
-                                   id == "context.project.stale" || id == "context.dump.choose-method" || id == "configuration.invalid" || id == "definitions.fallback" ||
-                                   id == "types.export.created" || id == "types.export.failed" || id == "types.export.conflict";
+                                   id == "context.project.stale" || id == "context.dump.choose-method" || id == "configuration.invalid" ||
+                                   id == "definitions.fallback" || id == "types.export.created" || id == "types.export.failed" ||
+                                   id == "types.export.conflict" || id == "slang.export.failed";
     return overrides.resolve(id, registeredDefault);
 }
 
@@ -51,12 +61,19 @@ void NotificationSender::show(std::string_view id, lsp::MessageType type, const 
     request(id, type, message, {});
 }
 
+void NotificationSender::showBackground(std::string_view id, lsp::MessageType type, const std::string& message) const
+{
+    log(id, type, message);
+    if (enabled(id))
+        client->sendWindowMessage(type, formatMessage(id, message));
+}
+
 void NotificationSender::request(std::string_view id, lsp::MessageType type, const std::string& message,
     const std::vector<lsp::MessageActionItem>& actions, const std::optional<ResponseHandler>& handler, bool force) const
 {
     const std::string formatted = formatMessage(id, message);
     client->log(type, logCategory(id), formatted);
-    if (!force && !enabled(id))
+    if (!available(id) || (!force && !enabled(id)))
         return;
     auto availableActions = actions;
     if (!force && std::none_of(availableActions.begin(), availableActions.end(),

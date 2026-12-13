@@ -89,6 +89,12 @@ struct Fixture
 /// supplies another one, so an installed Luduvo cannot affect test behavior.
 struct LuduvoFixture
 {
+    enum class Api
+    {
+        Default,
+        Legacy54,
+    };
+
     ScopedFastFlag solverFlag;
     TestClient client;
     TempDir tempDir;
@@ -96,6 +102,8 @@ struct LuduvoFixture
     WorkspaceFolder workspace;
 
     explicit LuduvoFixture(const std::string& name, ClientConfiguration config = Luau::LanguageServer::defaultTestClientConfiguration(),
+        std::optional<std::string> serverDefinitions = std::nullopt, std::optional<std::string> clientDefinitions = std::nullopt);
+    LuduvoFixture(const std::string& name, Api api, ClientConfiguration config = Luau::LanguageServer::defaultTestClientConfiguration(),
         std::optional<std::string> serverDefinitions = std::nullopt, std::optional<std::string> clientDefinitions = std::nullopt);
 
     Uri newDocument(const std::string& name, const std::string& source);

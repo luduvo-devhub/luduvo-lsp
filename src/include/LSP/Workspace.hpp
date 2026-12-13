@@ -10,6 +10,7 @@
 #include "Protocol/SemanticTokens.hpp"
 #include "Protocol/Extensions.hpp"
 #include "LSP/Client.hpp"
+#include "LSP/DocumentationParser.hpp"
 #include "LSP/WorkspaceFileResolver.hpp"
 #include "Luau/Common.h"
 
@@ -54,6 +55,12 @@ public:
     bool isReady = false;
 
 private:
+    bool loadDefinitionsOnDemand;
+    Luau::DocumentationDatabase bundledDocumentation;
+    DocumentationMetadataMap bundledDocumentationMetadata;
+    std::unordered_map<std::string, PlatformDefinitionEnvironment> pendingDefinitionEnvironments;
+    void ensureDefinitionEnvironments(const Luau::ModuleName& moduleName);
+
     struct DefinitionsFileState
     {
         TextDocument textDocument;
@@ -77,7 +84,8 @@ private:
     std::unordered_map<const Luau::Scope*, DefinitionTypeDocumentation> definitionTypeDocumentation;
 
 public:
-    WorkspaceFolder(Client* client, std::string name, const lsp::DocumentUri& uri, std::optional<Luau::Config> defaultConfig)
+    WorkspaceFolder(Client* client, std::string name, const lsp::DocumentUri& uri, std::optional<Luau::Config> defaultConfig,
+        bool loadDefinitionsOnDemand = false)
         : client(client)
         , name(std::move(name))
         , rootUri(uri)
@@ -88,6 +96,7 @@ public:
         , frontend(Luau::Frontend(
               FFlag::LuauSolverV2 ? Luau::SolverMode::New : Luau::SolverMode::Old, &fileResolver, &fileResolver, {/* retainFullTypeGraphs: */ true, /* forAutocomplete: */ false, /* runLintChecks: */ true}))
         , limits(Luau::TypeCheckLimits{})
+        , loadDefinitionsOnDemand(loadDefinitionsOnDemand)
     {
         fileResolver.client = client;
         fileResolver.rootUri = uri;
@@ -100,7 +109,9 @@ public:
     void setupWithConfiguration(const ClientConfiguration& configuration);
 
     void openTextDocument(const lsp::DocumentUri& uri, const lsp::DidOpenTextDocumentParams& params);
-    void updateTextDocument(const lsp::DocumentUri& uri, const lsp::DidChangeTextDocumentParams& params);
+    std::vector<Luau::ModuleName> updateTextDocument(
+        const lsp::DocumentUri& uri, const lsp::DidChangeTextDocumentParams& params, bool deferDiagnostics = false);
+    void publishEditDiagnostics(const lsp::DocumentUri& uri, size_t version, const std::vector<Luau::ModuleName>& markedDirty);
     void onDidSaveTextDocument(const lsp::DocumentUri& uri, const lsp::DidSaveTextDocumentParams& params);
     void closeTextDocument(const lsp::DocumentUri& uri);
 
@@ -117,6 +128,7 @@ public:
     /// Reload all plugins from disk and invalidate cached transformations
     void reloadPlugins();
 
+    std::optional<lsp::DocumentDiagnosticReport> pendingDefinitionDiagnostics(const lsp::DocumentUri& uri);
     lsp::DocumentDiagnosticReport documentDiagnostics(
         const lsp::DocumentDiagnosticParams& params, const LSPCancellationToken& cancellationToken, bool allowUnmanagedFiles = false);
     lsp::WorkspaceDiagnosticReport workspaceDiagnostics(const lsp::WorkspaceDiagnosticParams& params);
@@ -139,7 +151,7 @@ public:
     /// Callers are responsible for unfreezing/freezing the global type arenas.
     Luau::LoadDefinitionFileResult loadDefinitionFile(const std::string& packageName, const std::string& source,
         std::optional<nlohmann::json> metadata = std::nullopt, std::optional<Luau::ScopePtr> targetScope = std::nullopt,
-        bool exposePrivateTypes = false);
+        bool exposePrivateTypes = false, bool extendScope = false);
 
     void setDefinitionFileSource(const std::string& packageName, const Uri& uri, const std::string& source);
 
@@ -154,6 +166,9 @@ private:
 
 public:
     std::vector<std::string> getComments(const Luau::ModuleName& moduleName, const Luau::Location& node);
+    std::optional<PrintedDocumentation> documentationForSymbol(const Luau::DocumentationSymbol& symbol) const;
+    std::optional<std::string> printDocumentationForSymbol(const Luau::DocumentationSymbol& symbol) const;
+    const DocumentationMetadata* documentationMetadataForSymbol(const Luau::DocumentationSymbol& symbol) const;
     std::optional<std::string> getDocumentationForType(const Luau::TypeId ty);
     std::optional<Luau::DocumentationSymbol> getDefinitionTypeDocumentationSymbol(const Luau::ScopePtr& scope, const std::string& name) const;
     std::optional<std::string> getDocumentationForTypeReference(const Luau::ModuleName& moduleName, const Luau::ScopePtr& scope,

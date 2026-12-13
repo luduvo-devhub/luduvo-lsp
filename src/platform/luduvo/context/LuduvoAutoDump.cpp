@@ -783,12 +783,30 @@ static std::optional<WorldDumpSnapshot> trySceneDump(
     return std::move(parsed.snapshot);
 }
 
+std::optional<DumpMethod> selectAllowedDumpMethod(DumpMethod method, CaptureFeatures features)
+{
+    if (method == DumpMethod::SavedScene)
+        return features.savedScene ? std::optional{method} : std::nullopt;
+    if (method == DumpMethod::Studio)
+        return features.worldDump ? std::optional{method} : std::nullopt;
+    if (features.savedScene && features.worldDump)
+        return DumpMethod::Auto;
+    if (features.savedScene)
+        return DumpMethod::SavedScene;
+    if (features.worldDump)
+        return DumpMethod::Studio;
+    return std::nullopt;
+}
+
 static AutoDumpResult executeAutomaticWorldDump(const AutoDumpPlan& plan, const std::atomic<bool>* cancelled)
 {
     if (cancelled && *cancelled)
         return {false, "automatic world dump was cancelled"};
     if (plan.projectDirectory.empty())
         return {false, "the selected project has no known directory"};
+    const auto method = selectAllowedDumpMethod(plan.method, plan.features);
+    if (!method)
+        return {false, "the requested context capture provider is disabled"};
     std::string error;
     const auto recovered = recoverAutomaticWorldDumpAutosave(plan.projectDirectory);
     if (!recovered.success)
@@ -808,11 +826,11 @@ static AutoDumpResult executeAutomaticWorldDump(const AutoDumpPlan& plan, const 
         return {false, error};
     if (cancelled && *cancelled)
         return {false, "automatic world dump was cancelled"};
-    if (plan.method != DumpMethod::Studio)
+    if (*method != DumpMethod::Studio)
     {
         if (auto snapshot = trySceneDump(plan, *source, temporary.worldPath(), cancelled))
             return {true, {}, std::move(snapshot)};
-        if (plan.method == DumpMethod::SavedScene && !(cancelled && *cancelled))
+        if (*method == DumpMethod::SavedScene && !(cancelled && *cancelled))
             return {false, "ldv-dump could not read the selected scene or is unavailable"};
     }
     if (cancelled && *cancelled)

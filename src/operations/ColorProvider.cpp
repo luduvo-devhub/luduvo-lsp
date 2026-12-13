@@ -115,6 +115,9 @@ std::string rgbToHex(RGB in)
 
 lsp::DocumentColorResult WorkspaceFolder::documentColor(const lsp::DocumentColorParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("colors"))
+        return {};
+
     auto config = client->getConfiguration(rootUri);
 
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
@@ -140,6 +143,9 @@ lsp::DocumentColorResult LanguageServer::documentColor(const lsp::DocumentColorP
 
 lsp::ColorPresentationResult WorkspaceFolder::colorPresentation(const lsp::ColorPresentationParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("colors"))
+        return {};
+
     const auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     const auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)

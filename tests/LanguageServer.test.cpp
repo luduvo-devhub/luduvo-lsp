@@ -2,10 +2,12 @@
 #include "LSP/LanguageServer.hpp"
 #include "Protocol/Lifecycle.hpp"
 #include "TestClient.h"
+#include "Fixture.h"
 
 TEST_SUITE_BEGIN("LanguageServer");
 
 LUAU_FASTFLAG(DebugLuauTimeTracing)
+LUAU_FASTFLAG(LuauSolverV2)
 
 TEST_CASE("language_server_handles_fflags_in_initialization_options")
 {
@@ -91,6 +93,43 @@ TEST_CASE("language_server_lazily_initializes_workspace_folders")
 
     CHECK(workspaceFolder->isReady);
 
+    server.shutdown();
+}
+
+TEST_CASE("language_server_uses_luduvo_project_definitions_for_standalone_scripts")
+{
+    ScopedFastFlag solver{FFlag::LuauSolverV2, true};
+    TempDir temp("luduvo_standalone_script");
+    const auto root = Uri::file(temp.write_child("place/project.json", "{}")).parent().value();
+    const auto script = Uri::file(temp.write_child("place/scripts/Tools.server.luau", ""));
+    const auto module = Uri::file(temp.write_child("place/scripts/Helper.luau", ""));
+    const auto other = Uri::file(temp.write_child("other/Loose.luau", ""));
+    temp.write_child("place/luduvo.d.luau", "declare projectValue: number");
+    temp.write_child("place/luduvo.client.d.luau", "declare projectValue: string");
+    temp.write_child("content/current", "23\n");
+    temp.write_child("content/versions/23/stdlib/tools.luau", "return { Number = 42 }");
+
+    TestClient client;
+    client.globalConfig.platform.type = LSPPlatformConfig::Luduvo;
+    client.globalConfig.platform.luduvo.context.enabled = false;
+    client.globalConfig.platform.luduvo.dataDirectory = temp.path();
+    client.globalConfig.index.enabled = false;
+    LanguageServer server(&client, std::nullopt);
+    server.onRequest(0, "initialize", lsp::InitializeParams{});
+    server.onNotification("initialized", std::make_optional(lsp::InitializedParams{}));
+
+    lsp::DidOpenTextDocumentParams open;
+    open.textDocument = {script, "luau", 0,
+        "--!strict\nlocal value: number = projectValue\n"
+        "local number: number = require('@luduvo/tools').Number\nprint(value, number)"};
+    server.onNotification("textDocument/didOpen", std::make_optional(open));
+
+    const auto workspace = server.findWorkspace(script, false);
+    REQUIRE(workspace);
+    CHECK(workspace->rootUri == root);
+    CHECK(server.findWorkspace(module, false) == workspace);
+    CHECK(server.findWorkspace(other, false)->isNullWorkspace());
+    CHECK(workspace->frontend.check(workspace->fileResolver.getModuleName(script)).errors.empty());
     server.shutdown();
 }
 

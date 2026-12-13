@@ -95,6 +95,31 @@ TEST_CASE("luduvo_rich_hover_renderer_formats_analyzed_input_without_a_workspace
                                                             "```");
 }
 
+TEST_CASE("luduvo_rich_hover_caps_recursive_global_declarations")
+{
+    ClientLuduvoHoverConfiguration config;
+    config.sections = {"title", "summary", "type"};
+    config.maxTypeDefinitionLength = 100;
+    luduvo::hover::RichHoverRenderModel model;
+    model.title = "World";
+    model.documentation = "The root of the place.";
+    model.hasDocumentationIdentity = true;
+    model.typeDefinition = "declare World: t1 where t1 = { Children: {" + std::string(1000, 'x') + "}, Parent: t1 }";
+
+    const auto rendered = luduvo::hover::renderRichHover(config, model);
+    CHECK(rendered.find("The root of the place.") != std::string::npos);
+    CHECK(extractLuauCodeBlock(rendered).size() < *config.maxTypeDefinitionLength);
+    requireValidLuauCodeBlock(rendered);
+
+    model.typeDefinition = "declare World: WorldType & {\n    Child: t1\n} where t1 = {" + std::string(1000, 'x') + "}";
+    const auto preview = luduvo::hover::renderRichHover(config, model);
+    CHECK_EQ(extractLuauCodeBlock(preview), "declare World: WorldType & {\n    -- ...\n}");
+    requireValidLuauCodeBlock(preview);
+
+    config.maxTypeDefinitionLength.reset();
+    CHECK_EQ(extractLuauCodeBlock(luduvo::hover::renderRichHover(config, model)), model.typeDefinition);
+}
+
 TEST_CASE("luduvo_rich_hover_sections_are_optional_and_ordered")
 {
     ClientLuduvoHoverConfiguration config;
@@ -114,6 +139,35 @@ TEST_CASE("luduvo_rich_hover_sections_are_optional_and_ordered")
     CHECK_EQ(luduvo::hover::renderRichHover(config, model), expected);
     config.sections.clear();
     CHECK(luduvo::hover::renderRichHover(config, model).empty());
+}
+
+TEST_CASE("hovering World.Query on a component system call bounds overload rendering")
+{
+    auto config = Luau::LanguageServer::defaultTestClientConfiguration();
+    config.platform.luduvo.definitions.scriptApiLevel = 58;
+    config.platform.luduvo.hover.maxTypeDefinitionLength.reset();
+    LuduvoFixture fixture("luduvo_query_system_hover", config);
+    fixture.tempDir.write_child("Window.luau", R"(
+        return { WindowComponent = World.DefineComponent("Window", { Open = false }) }
+    )");
+    const auto uri = fixture.newDocument("systems.server.luau", R"(--!strict
+local module = require("./Window")
+World.Query(module.WindowComponent).System()
+)");
+    lsp::HoverParams params;
+    params.textDocument = {uri};
+
+    params.position = {2, 8};
+    const auto query = fixture.workspace.hover(params, nullptr);
+    REQUIRE(query);
+    CHECK(query->contents.value.find("function Query") != std::string::npos);
+    CHECK(query->contents.value.find("QueryPair") != std::string::npos);
+    CHECK(query->contents.value.size() < 32768);
+
+    params.position = {2, 39};
+    const auto system = fixture.workspace.hover(params, nullptr);
+    REQUIRE(system);
+    CHECK(system->contents.value.find("function System") != std::string::npos);
 }
 
 TEST_CASE("luduvo_hover_preserves_documentation_with_only_notes_and_a_default")
@@ -137,6 +191,41 @@ TEST_CASE("luduvo_hover_preserves_documentation_with_only_notes_and_a_default")
     REQUIRE(hover);
     CHECK(hover->contents.value.find("**Notes**\n- Changes once per tick.") != std::string::npos);
     CHECK(hover->contents.value.find("> Default: 0") != std::string::npos);
+}
+
+TEST_CASE("luduvo hover shows documentation provenance when UI reporting is enabled")
+{
+    auto config = Luau::LanguageServer::defaultTestClientConfiguration();
+    const auto settings = nlohmann::json::parse(R"({"categories":{"documentation.sources":{"ui":true}}})");
+    config.reporting = settings.get<logging::Configuration>();
+    const std::string definitions = R"(
+        declare extern type Example with
+            Value: number
+        end
+        declare example: Example
+    )";
+    LuduvoFixture fixture("hover_documentation_sources", config, definitions, definitions);
+    parseDocumentationContents(R"JSON({
+        "@luduvo/server/globaltype/Example.Value": {
+            "documentation": "An example value.",
+            "code_sample": "print(example.Value)",
+            "documentation_sources": {"documentation": "website", "code_sample": "mcp"}
+        }
+    })JSON", "test documentation", fixture.client.documentation, &fixture.client, true);
+    const auto uri = fixture.newDocument("sources.server.luau", "local value = example.Value");
+    lsp::HoverParams params;
+    params.textDocument = {uri};
+    params.position = {0, 23};
+    auto hover = fixture.workspace.hover(params, nullptr);
+    REQUIRE(hover);
+    CHECK(hover->contents.value.find("**Documentation sources**") != std::string::npos);
+    CHECK(hover->contents.value.find("Luduvo website") != std::string::npos);
+    CHECK(hover->contents.value.find("Studio MCP docs archive") != std::string::npos);
+
+    fixture.client.globalConfig.reporting.uiCategories.clear();
+    hover = fixture.workspace.hover(params, nullptr);
+    REQUIRE(hover);
+    CHECK(hover->contents.value.find("**Documentation sources**") == std::string::npos);
 }
 
 TEST_CASE("luduvo_rich_hover_truncates_between_complete_overloads")
@@ -175,6 +264,37 @@ TEST_CASE_FIXTURE(Fixture, "show_string_length_on_hover")
     auto result = workspace.hover(params, nullptr);
     REQUIRE(result);
     CHECK_EQ(result->contents.value, codeBlock("luau", "string (16 bytes)"));
+}
+
+TEST_CASE_FIXTURE(Fixture, "workspace feature flags independently suppress hover and reported type errors")
+{
+    const auto uri = newDocument("features.luau", "--!strict\nlocal value: number = \"wrong\"\nprint(value)");
+    lsp::HoverParams hover;
+    hover.textDocument = {uri};
+    hover.position = {2, 7};
+    lsp::DocumentDiagnosticParams diagnostics;
+    diagnostics.textDocument = {uri};
+    REQUIRE(workspace.hover(hover, nullptr));
+    REQUIRE_FALSE(workspace.documentDiagnostics(diagnostics, nullptr).items.empty());
+
+    auto& flags = client->globalConfig.platform.features;
+    flags.categories["hover"] = false;
+    CHECK_FALSE(workspace.hover(hover, nullptr));
+    CHECK_FALSE(workspace.documentDiagnostics(diagnostics, nullptr).items.empty());
+
+    flags.categories["hover"] = true;
+    flags.categories["hover.standard"] = false;
+    CHECK_FALSE(workspace.hover(hover, nullptr));
+    flags.categories["hover.standard"] = true;
+    flags.categories["diagnostics.types"] = false;
+    CHECK(workspace.hover(hover, nullptr));
+    CHECK(workspace.documentDiagnostics(diagnostics, nullptr).items.empty());
+
+    diagnostics.textDocument = {newDocument("syntax.luau", "local value =")};
+    CHECK_FALSE(workspace.documentDiagnostics(diagnostics, nullptr).items.empty());
+    flags.categories["diagnostics.syntax"] = false;
+    flags.categories["diagnostics.lint"] = false;
+    CHECK(workspace.documentDiagnostics(diagnostics, nullptr).items.empty());
 }
 
 TEST_CASE_FIXTURE(Fixture, "documentation_links_do_not_form_setext_headings")

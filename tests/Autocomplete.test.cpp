@@ -153,6 +153,15 @@ TEST_CASE("luduvo_lifecycle_completion_inserts_top_level_snippets")
     const auto physicsUpdate = requireItem(items, "PhysicsUpdate");
     const auto migrate = requireItem(items, "Migrate");
 
+    auto& flags = fixture.client.globalConfig.platform.features;
+    flags.categories["completion.platform"] = false;
+    CHECK_FALSE(getItem(fixture.workspace.completion(params, nullptr), "Update"));
+    flags.categories["completion.platform"] = true;
+    flags.categories["completion.platform.lifecycle"] = false;
+    CHECK_FALSE(getItem(fixture.workspace.completion(params, nullptr), "Update"));
+    flags.categories["completion.platform.lifecycle"] = true;
+    CHECK(getItem(fixture.workspace.completion(params, nullptr), "Update"));
+
     CHECK_EQ(update.kind, lsp::CompletionItemKind::Snippet);
     CHECK_EQ(update.detail, "Luduvo lifecycle function");
     REQUIRE(update.insertText);
@@ -480,6 +489,7 @@ TEST_CASE("luduvo_resource_completion_groups_builtin_and_custom_entries")
             World: World,
             Prefabs: { Spawn: (prefab: string) -> {}? },
         }
+        declare Prefabs: { Spawn: (name: string, init: {}?) -> {}, Exists: (name: string) -> boolean }
     )";
 
     auto config = Luau::LanguageServer::defaultTestClientConfiguration();
@@ -529,6 +539,20 @@ TEST_CASE("luduvo_resource_completion_groups_builtin_and_custom_entries")
     fixture.client.globalConfig.completion.showDeprecatedItems = false;
     const auto filteredItems = fixture.workspace.completion(params, nullptr);
     CHECK(std::none_of(filteredItems.begin(), filteredItems.end(), [](const auto& item) { return item.label == "OldPrefab"; }));
+
+    for (const char* call : {"Prefabs.Spawn(\"|\")", "Prefabs.Exists(\"|\")"})
+    {
+        auto [prefabSource, prefabMarker] = sourceWithMarker(call);
+        auto prefabUri = fixture.newDocument(std::string(call).find("Spawn") != std::string::npos ? "spawn.server.luau" : "exists.server.luau",
+            prefabSource);
+        params.textDocument = lsp::TextDocumentIdentifier{prefabUri};
+        params.position = prefabMarker;
+        auto strictItems = fixture.workspace.completion(params, nullptr);
+        CHECK(getItem(strictItems, "Character"));
+        CHECK(getItem(strictItems, "MyProjectPrefab"));
+    }
+    fixture.client.globalConfig.platform.features.categories["completion.platform.resources.prefab"] = false;
+    CHECK_FALSE(getItem(fixture.workspace.completion(params, nullptr), "MyProjectPrefab"));
 
     auto [componentSource, componentMarker] = sourceWithMarker("game.World.Each(\"|\")");
     auto componentUri = fixture.newDocument("resource-components.server.luau", componentSource);

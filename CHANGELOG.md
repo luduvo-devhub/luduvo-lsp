@@ -8,17 +8,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- The VSCode walkthrough covers project context, refresh options, diagnostics, resource suggestions, tooltip settings, and logging.
+- Some Luduvo-specific things now asyncronously startup in the background, so you should see that the LSP starts up faster now!
+  - VSCode users should see a notification that tracks the background tasks being setup
+- Declaration file detection have been generalized to be more than just the server and the client, and can now swap which declaration file is used based on the file's file extension (plugin, server, client, etc.)
+  - `platform.luduvo.definitions.environment` controls which built-in environment is used under which extension, so you can make custom declaration files for your own extensions if you want to!
+  - Plugins got special treatment and get autodeclared from init.lua files instead
+- Luduvo LSP has been reorganized to better adapt to Luduvo 58+'s new Levels API system by taking inspiration from Luau's FFlag system. Luduvo LSP can now choose different version of its existing features based on the scripting API level the project you're editing is using!
+  - `luduvo-lsp context inspect [project]` also now reports the scripting API level
+  - 2 new flags in the CLI have been added to control which features are enabled based on the scripting API level:
+    - `--script-api-level`, which lets you set the version of each lsp feature that will be used
+    - `--feature`, which lets you enable or disable individual lsp features. Just keep repeating this flag for each feature you want to enable or disable
+  Check the configuration reference for more details, as there are too many fflags to list here without making this changelog too long
+- Component.* now has completion support for custom components
+- Custom components now have full hover/completion support
+- A new diagnostic for Net (`net.conflicting-declaration`) that lints for duplicate Net declarations that have different settings
+- Luduvo LSP can now autodump slang definitions to a directory specified in `platform.luduvo.slangExportPath`, so that you can enjoy Luduvo Slang type des with Slang's LSP (thanks, @Wildpaintbrush)
+- A VSCode walkthrough that covers setup for project context, refresh options, diagnostics, resources, and some other stuff
+- Hierarchy information for Project Context is now also taken from Studio's own LSP (I guess they forgot to take it out post 58 lol), so hierarchy information should now be captured in real time without the need to save first. Still save though...
+- Require support and autocomplete/hover support for `@luduvo/` and `@scripts/` packages and their contents
+- Script dumps has special handling for plugin defs specifically, which is kinda annoying
+- Script dumps now use the MCP docs to autofill missing docs for web API docs and have a seprate dump command to extract mcp docs for Windows builds of LuduvoEditor
+- `:Find` supports child autocomplete for every individual `/`
 
 ### Changed
 
-- Rich hover and completion titles use smaller Markdown headings for readability in VSCode.
-- The VSCode Output channel is named `Luduvo Language Server`.
+- Rich hover and completion titles are smaller so that hovers don't look completely crazy in VSCode
+- The notes section of in rich hovers are now included in hovers by default
+- VSCode's Output channel actually reflects its own name instead of upstream's
+- **Project context is now enabled by default**. Thanks to everyone who helped test it!
+- `platform.luduvo.definitions.serverOverride` and `platform.luduvo.definitions.clientOverride` are deprecated in favor of `platform.luduvo.definitions.environment`
+- `definitions.defaultScriptSide` is deprecated in favor of `platform.luduvo.definitions.defaultEnvironment`
+- Definition file discovery now prefer definitions provided in your project's root over bundled declarations
+- The README has been split into seprate documents inside a new docs directory because it was too dang long
+- Dumps now include dumps from every API level, so their structure has changed to bundle each version in a seprate folder inside the dump ZIP
 
 ### Fixed
 
-- Selecting a named overload of `Instance:AddComponent` preserves resource hints without reporting a missing variadic parameter.
-- Prefab spawn suggestions target the current API's `prefab` parameter, fixing missing completions and a configuration warning.
+- VS Code packaging stages the server automatically during building and makes it more obvious how to configure or build it when its missing (inadvertently, thanks @novi)
+- Requires in open scripts refresh when a file is renamed into the path they reference
+- In Legacy APIs, selecting a named overload of `Instance:AddComponent` preserves resource hints without reporting a missing variadic parameter
+- Many resource sources and bindings got updated to reflect the current API state
+- World.Query in strict mode shouldn't falsely lint anymore
+- Script Dumps has been updated to work with the latest API again 
+- Hovering over scuffed types with many recursive overloads (like Query) shouldn't memory leak anymore (thanks, @novi)
 
 ## [1.71.3L-alpha] - 2026-11-25
 

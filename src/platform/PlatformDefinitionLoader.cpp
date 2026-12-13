@@ -27,6 +27,57 @@ PlatformDefinitionLoader::PlatformDefinitionLoader(WorkspaceFolder& workspace)
 {
 }
 
+bool PlatformDefinitionLoader::loadEnvironment(
+    const PlatformDefinitionEnvironment& environment, const Luau::ScopePtr& targetScope, std::vector<std::string>& warnings)
+{
+    if (loadCandidates(environment, targetScope, warnings, false))
+    {
+        for (const auto& overlay : environment.overlays)
+            loadCandidates(overlay, targetScope, warnings, true);
+        return true;
+    }
+    workspace.client->sendWindowMessage(
+        lsp::MessageType::Error, "Could not load any usable platform definitions for " + environment.environmentName + ".");
+    return false;
+}
+
+bool PlatformDefinitionLoader::loadCandidates(const PlatformDefinitionEnvironment& environment, const Luau::ScopePtr& targetScope,
+    std::vector<std::string>& warnings, bool extendScope)
+{
+    for (const auto& candidate : environment.candidates)
+    {
+        if (!candidate.source)
+        {
+            const std::string reason = candidate.error.value_or("no source was provided");
+            workspace.client->log(logging::Level::Warning, "workspace.definitions", "Skipping " + candidate.label + " for " + environment.environmentName + ": " + reason);
+            if (candidate.notifyOnFailure)
+                warnings.push_back(environment.environmentName + ": " + reason);
+            continue;
+        }
+
+        auto loadResult = workspace.loadDefinitionFile(
+            environment.packageName, *candidate.source, std::nullopt, targetScope, environment.exposePrivateTypes, extendScope);
+        if (!loadResult.success)
+        {
+            std::string reason = !loadResult.parseResult.errors.empty() ? "Luau could not parse it" : "Luau could not register it";
+            workspace.client->log(logging::Level::Warning, "workspace.definitions", "Skipping " + candidate.label + " for " + environment.environmentName + ": " + reason);
+            if (candidate.notifyOnFailure)
+            {
+                if (candidate.sourceUri)
+                    reason += " at " + candidate.sourceUri->fsPath();
+                warnings.push_back(environment.environmentName + ": " + reason);
+            }
+            continue;
+        }
+
+        if (candidate.sourceUri)
+            workspace.setDefinitionFileSource(environment.packageName, *candidate.sourceUri, *candidate.source);
+        workspace.client->log(logging::Level::Info, "workspace.definitions", "Loaded " + candidate.label + " for " + environment.environmentName);
+        return true;
+    }
+    return false;
+}
+
 PlatformDefinitionLoadResult PlatformDefinitionLoader::load(
     const PlatformDefinitionConfiguration& configuration, std::vector<PlatformDefinitionEnvironment> environments)
 {
@@ -137,45 +188,9 @@ PlatformDefinitionLoadResult PlatformDefinitionLoader::load(
         for (auto& environment : environments)
         {
             Luau::ScopePtr targetScope = workspace.frontend.addEnvironment(environment.environmentName);
-            bool loaded = false;
-            for (auto& candidate : environment.candidates)
-            {
-                if (!candidate.source)
-                {
-                    const std::string reason = candidate.error.value_or("no source was provided");
-                    workspace.client->log(logging::Level::Warning, "workspace.definitions", "Skipping " + candidate.label + " for " + environment.environmentName + ": " + reason);
-                    if (candidate.notifyOnFailure)
-                        result.platformWarnings.push_back(environment.environmentName + ": " + reason);
-                    continue;
-                }
-
-                auto loadResult = workspace.loadDefinitionFile(
-                    environment.packageName, *candidate.source, std::nullopt, targetScope, environment.exposePrivateTypes);
-                if (!loadResult.success)
-                {
-                    std::string reason = !loadResult.parseResult.errors.empty() ? "Luau could not parse it" : "Luau could not register it";
-                    workspace.client->log(logging::Level::Warning, "workspace.definitions", "Skipping " + candidate.label + " for " + environment.environmentName + ": " + reason);
-                    if (candidate.notifyOnFailure)
-                    {
-                        if (candidate.sourceUri)
-                            reason += " at " + candidate.sourceUri->fsPath();
-                        result.platformWarnings.push_back(environment.environmentName + ": " + reason);
-                    }
-                    continue;
-                }
-
-                if (candidate.sourceUri)
-                    workspace.setDefinitionFileSource(environment.packageName, *candidate.sourceUri, *candidate.source);
-                workspace.client->log(logging::Level::Info, "workspace.definitions", "Loaded " + candidate.label + " for " + environment.environmentName);
-                loaded = true;
-                break;
-            }
-
-            if (!loaded)
+            if (!loadEnvironment(environment, targetScope, result.platformWarnings))
             {
                 loadedEveryPlatformEnvironment = false;
-                workspace.client->sendWindowMessage(
-                    lsp::MessageType::Error, "Could not load any usable platform definitions for " + environment.environmentName + ".");
                 continue;
             }
             platformScopes.push_back(targetScope);

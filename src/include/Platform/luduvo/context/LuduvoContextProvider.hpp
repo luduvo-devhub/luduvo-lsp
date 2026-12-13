@@ -13,6 +13,13 @@
 namespace luduvo
 {
 
+inline CaptureFeatures resolveCaptureFeatures(const ClientPlatformConfiguration& configuration)
+{
+    return {configuration.featureEnabled("context.providers.ldv-dump"), configuration.featureEnabled("context.providers.world-dump"),
+        configuration.featureEnabled("context.providers.studio-lsp"), configuration.featureEnabled("context.providers.studio-lsp.handles"),
+        configuration.featureEnabled("context.providers.studio-lsp.hierarchy")};
+}
+
 struct ProjectContextCandidate
 {
     ContextProject project;
@@ -29,6 +36,7 @@ struct WorldDumpRequest
     std::string projectDirectory;
     uint64_t worldGeneration = 0;
     DumpMethod method = DumpMethod::Auto;
+    CaptureFeatures features{};
 };
 
 struct AutomaticWorldDumpResult
@@ -76,11 +84,13 @@ class ContextProvider
 {
     ContextStore store;
     std::string workspaceDirectory;
+    CaptureFeatures features;
 
     std::vector<ProjectContextCandidate> findAllForScript(const std::string& scriptPath, std::string* error = nullptr) const;
 
 public:
-    ContextProvider(std::string stateDirectory, std::string workspaceDirectory);
+    ContextProvider(std::string stateDirectory, std::string workspaceDirectory, CaptureFeatures features = {});
+    CaptureFeatures captureFeatures() const;
 
     ContextStoreResult updateProjectFiles() const;
     ContextStoreResult addProject(const std::string& projectDirectory) const;

@@ -118,6 +118,9 @@ static std::optional<lsp::Range> getAdjustedRangeIfQuotedString(WorkspaceFolder*
 
 lsp::RenameResult WorkspaceFolder::rename(const lsp::RenameParams& params, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("rename"))
+        return {};
+
     // Verify the new name is valid (is an identifier)
     if (params.newName.length() == 0)
         throw JsonRpcException(lsp::ErrorCode::RequestFailed, "The new name must be a valid identifier");

@@ -186,9 +186,15 @@ void LuduvoResourceCatalog::configure(const ClientLuduvoConfiguration& configura
     logging::Operation operation("bindings.resources", "resource catalog configuration");
     configuredWarnings.clear();
     configuredGroups = embeddedGroups;
-    const std::set<std::string_view> projectKinds{"event-table", "handle", "script", "children", "descendants", "tag", "attribute"};
+    const std::set<std::string_view> projectKinds{"event-table", "handle", "script", "children", "descendants", "tag", "attribute", "component"};
     for (const auto& kind : projectKinds)
-        configuredGroups[std::string(kind)] = LuduvoResourceGroup{std::string(kind), "string", {}, {std::string(kind)}};
+    {
+        auto& group = configuredGroups.try_emplace(std::string(kind), LuduvoResourceGroup{std::string(kind), "string", {}}).first->second;
+        group.projectSources.emplace_back(kind);
+    }
+
+    configuredGroups["query-component"] = LuduvoResourceGroup{"query-component", "componentHandle", {}, {"component"}};
+    configuredGroups["spawn-component"] = LuduvoResourceGroup{"spawn-component", "componentInitializer", {}, {"component"}};
 
     if (auto installed = installedPrefabNames(configuration))
         configuredGroups["prefab"] = LuduvoResourceGroup{"prefab", "string", resourceEntries(std::move(*installed), true)};
@@ -196,9 +202,10 @@ void LuduvoResourceCatalog::configure(const ClientLuduvoConfiguration& configura
     for (const auto& [kind, configuredGroup] : configuration.resources.groups)
     {
         LuduvoResourceGroup group{kind, configuredGroup.dataType, {}};
-        if (configuredGroup.dataType != "string")
+        if (configuredGroup.dataType != "string" && configuredGroup.dataType != "componentHandle" &&
+            configuredGroup.dataType != "componentInitializer")
             configuredWarnings.push_back("Resource group '" + kind + "' uses unsupported dataType '" + configuredGroup.dataType +
-                                         "'. This version supports only string groups.");
+                                         "'. Expected string, componentHandle, or componentInitializer.");
 
         if (configuredGroup.includeBuiltins)
         {

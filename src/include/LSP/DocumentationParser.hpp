@@ -17,7 +17,8 @@ const std::string kDocumentationBreaker = "\n\n___\n\n";
 
 Luau::FunctionParameterDocumentation parseDocumentationParameter(const json& j);
 void parseDocumentationContents(
-    std::string_view contents, const std::string& sourceName, Luau::DocumentationDatabase& database, Client* client, bool overwriteExisting = true);
+    std::string_view contents, const std::string& sourceName, Luau::DocumentationDatabase& database, Client* client, bool overwriteExisting = true,
+    DocumentationMetadataMap* metadata = nullptr);
 void parseDocumentation(const std::vector<std::string>& documentationFiles, Luau::DocumentationDatabase& database, Client* client);
 
 struct PrintedDocumentation
@@ -40,7 +41,7 @@ std::string renderDocumentation(const PrintedDocumentation& documentation, bool 
 
 /// Returns documentation content with its link kept separate for clients that need custom presentation.
 std::optional<PrintedDocumentation> getDocumentation(const Luau::DocumentationDatabase& database, const Luau::DocumentationSymbol& symbol,
-    const std::unordered_map<Luau::DocumentationSymbol, DocumentationMetadata>* metadata = nullptr);
+    const DocumentationMetadataMap* metadata = nullptr);
 
 /// Returns a markdown string of the provided documentation
 /// If we can't find any documentation for the given symbol, then we return nullopt

@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "dumpLuduvoApi.py"
-DEFINITIONS = """declare extern type EventTable with
+DEFINITIONS = """-- Luduvo script API definitions (fixture)
+declare extern type EventTable with
     Push: (self: EventTable) -> ()
 end
 declare extern type Instance with
@@ -64,6 +65,7 @@ class ApiDumpTests(unittest.TestCase):
             self.assertEqual(1, enrich_from_mcp(records, archive))
         self.assertEqual("Builds a cached query.", records[0]["documentation"])
         self.assertEqual("apidocs/services/World/Queries.md", records[0]["mcp_resource"])
+        self.assertEqual({"documentation": "mcp"}, records[0]["documentation_sources"])
 
     def test_adds_constructor_names_without_overwriting_object_pages(self):
         with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
@@ -145,8 +147,36 @@ class ApiDumpTests(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            rows = json.loads((output / "api-docs/en-us/luduvo-api.json").read_text(encoding="utf-8"))
+            rows = json.loads((output / "api-docs/54/luduvo-api.json").read_text(encoding="utf-8"))
             return rows
+
+    def test_generation_preserves_other_api_levels(self):
+        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            import dumpLuduvoApi as dump
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old_catalog = root / "api-docs/54/luduvo-api.json"
+            old_catalog.parent.mkdir(parents=True)
+            old_catalog.write_text("archived API 54", encoding="utf-8")
+            definitions = DEFINITIONS.replace("-- Luduvo script API", "-- Luduvo level 58 script API", 1)
+            sources = {side: (f"fixture {side}", definitions, "61") for side in ("server", "client")}
+            with (
+                patch.object(sys, "argv", [str(SCRIPT), "--no-docs", "--generate", "--output-dir", str(root)]),
+                patch.object(dump, "load_definition_sources", return_value=sources),
+                patch.object(dump, "generate_from_content_root", side_effect=lambda _, output, *args, **kwargs: dump.write_catalog(output, {})),
+            ):
+                self.assertEqual(dump.main(), 0)
+            snapshot = root / "api-docs/58"
+            self.assertEqual(old_catalog.read_text(encoding="utf-8"), "archived API 54")
+            self.assertEqual((snapshot / "globalTypes.luduvo.server.d.luau").read_text(encoding="utf-8"), definitions)
+            self.assertEqual((snapshot / "globalTypes.luduvo.client.d.luau").read_text(encoding="utf-8"), definitions)
+            self.assertTrue((snapshot / "luduvo-api.json").is_file())
+            self.assertTrue((snapshot / "resources.luduvo.json").is_file())
+            docs = json.loads((snapshot / "documentation.luduvo.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(
+                entry.get("documentation_sources", {}).get("documentation") == "declaration" for entry in docs.values()
+            ))
 
     def test_zensical_links_respect_declaration_identity(self):
         rows = {(row["kind"], row["owner"], row["name"]): row for row in self.dump()}
@@ -166,12 +196,15 @@ class ApiDumpTests(unittest.TestCase):
                 self.assertEqual(REFERENCE_URL + location, rows[key]["learn_more_link"])
                 self.assertEqual(prose, rows[key]["documentation"])
         self.assertEqual("(self: EventTable) -> ()", rows["type_member", "EventTable", "Push"]["type"])
+        self.assertEqual({"documentation": "website"}, rows["type", None, "EventTable"]["documentation_sources"])
 
     def test_no_docs_skips_loading_the_index(self):
         rows = {(row["kind"], row["owner"], row["name"]): row for row in self.dump("--no-docs", "--source", "missing-index.json")}
         self.assertTrue(rows)
         self.assertTrue(all(row["learn_more_link"] is None for row in rows.values()))
-        self.assertEqual("From the declaration", rows["type_member", "World", "FindFirstChild"]["documentation"])
+        field = rows["type_member", "World", "FindFirstChild"]
+        self.assertEqual("From the declaration", field["documentation"])
+        self.assertEqual({"documentation": "declaration"}, field["documentation_sources"])
 
     def test_extracts_optional_documentation_sections(self):
         entry = next(row for row in self.dump() if row["name"] == "NightSky")

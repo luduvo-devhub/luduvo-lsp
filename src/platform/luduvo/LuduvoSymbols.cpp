@@ -19,6 +19,7 @@ std::optional<LuduvoSymbolIdentity> getLuduvoSymbolIdentity(const std::optional<
 
     constexpr std::string_view serverPrefix = "@luduvo/server/";
     constexpr std::string_view clientPrefix = "@luduvo/client/";
+    constexpr std::string_view pluginPrefix = "@luduvo/plugin/";
     std::string_view symbol = *documentationSymbol;
     LuduvoDefinitionSide side = LuduvoDefinitionSide::None;
 
@@ -32,6 +33,8 @@ std::optional<LuduvoSymbolIdentity> getLuduvoSymbolIdentity(const std::optional<
         symbol.remove_prefix(clientPrefix.size());
         side = LuduvoDefinitionSide::Client;
     }
+    else if (symbol.substr(0, pluginPrefix.size()) == pluginPrefix)
+        symbol.remove_prefix(pluginPrefix.size());
     else
         return std::nullopt;
 

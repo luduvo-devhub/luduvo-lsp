@@ -104,6 +104,9 @@ struct WorkspaceSymbolsVisitor : public Luau::AstVisitor
 
 std::optional<std::vector<lsp::WorkspaceSymbol>> WorkspaceFolder::workspaceSymbol(const lsp::WorkspaceSymbolParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("symbols.workspace"))
+        return {};
+
     std::vector<lsp::WorkspaceSymbol> result;
 
     // parseModules mutates frontend.sourceModules (insert/erase via

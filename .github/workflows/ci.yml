@@ -258,6 +258,8 @@ jobs:
       - name: Verify VSIX packaging
         run: npm exec -- vsce package --target "${{ matrix.target }}" --out "luduvo-lsp-${{ matrix.target }}.vsix"
         working-directory: editors/code
+        env:
+          LUDUVO_LSP_ALLOW_MISSING_SERVER: "1"
 
   selene:
     name: Run selene

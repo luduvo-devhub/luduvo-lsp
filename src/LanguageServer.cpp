@@ -10,6 +10,8 @@
 #include "LSP/Uri.hpp"
 #include "LSP/DocumentationParser.hpp"
 #include "LSP/Diagnostics.hpp"
+#include "Platform/luduvo/LuduvoDefinitionResolver.hpp"
+#include "Platform/luduvo/LuduvoSlang.hpp"
 
 LUAU_FASTFLAG(LuauSolverV2)
 
@@ -30,7 +32,7 @@ LUAU_FASTFLAG(LuauSolverV2)
 LanguageServer::LanguageServer(LSPClient* aClient, std::optional<Luau::Config> aDefaultConfig)
     : client(aClient)
     , defaultConfig(std::move(aDefaultConfig))
-    , nullWorkspace(std::make_shared<WorkspaceFolder>(client, "$NULL_WORKSPACE", Uri(), defaultConfig))
+    , nullWorkspace(std::make_shared<WorkspaceFolder>(client, "$NULL_WORKSPACE", Uri(), defaultConfig, true))
 {
     messageProcessorThread = Thread(
         [this]
@@ -51,26 +53,43 @@ WorkspaceFolderPtr LanguageServer::findWorkspace(const lsp::DocumentUri& file, b
         return nullWorkspace;
     }
 
-    WorkspaceFolderPtr bestWorkspace = nullptr;
-    size_t length = 0;
-    auto checkStr = file.toString();
-
-    for (auto& workspace : workspaceFolders)
+    WorkspaceFolderPtr bestWorkspace;
+    for (const auto& workspace : workspaceFolders)
     {
         if (file == workspace->rootUri)
-            return workspace;
-
-        // Check if the root uri is a prefix of the file
-        auto prefixStr = workspace->rootUri.toString();
-        auto size = prefixStr.size();
-        if (size < length)
-            continue;
-
-        if (checkStr.compare(0, size, prefixStr) == 0)
         {
             bestWorkspace = workspace;
-            length = size;
+            break;
         }
+        if (workspace->rootUri.isAncestorOf(file) &&
+            (!bestWorkspace || workspace->rootUri.path.size() > bestWorkspace->rootUri.path.size()))
+            bestWorkspace = workspace;
+    }
+
+    const bool isScript = file.scheme == "file" && (file.extension() == ".lua" || file.extension() == ".luau");
+    if (shouldInitialize && isScript && (!bestWorkspace || bestWorkspace->rootUri == file))
+    {
+        // Give loose scripts from different places separate definition environments.
+        const auto& configurationUri = bestWorkspace ? bestWorkspace->rootUri : nullWorkspace->rootUri;
+        const auto config = client->getConfiguration(configurationUri);
+        if (config.platform.type == LSPPlatformConfig::Luduvo)
+            if (const auto root = findLuduvoProjectRoot(file); root && *root != file)
+            {
+                const auto existing = std::find_if(workspaceFolders.begin(), workspaceFolders.end(),
+                    [&](const auto& workspace)
+                    {
+                        return workspace->rootUri == *root;
+                    });
+                if (existing != workspaceFolders.end())
+                    bestWorkspace = *existing;
+                else
+                {
+                    client->configStore.try_emplace(*root, config);
+                    bestWorkspace = std::make_shared<WorkspaceFolder>(client, root->filename(), *root, defaultConfig, true);
+                    bestWorkspace->hasConfiguration = true;
+                    workspaceFolders.push_back(bestWorkspace);
+                }
+            }
     }
 
     if (bestWorkspace)
@@ -337,6 +356,15 @@ void LanguageServer::onRequest(const id_type& id, const std::string& method, std
         ASSERT_PARAMS(baseParams, "textDocument/diagnostic")
         auto params = baseParams->get<lsp::DocumentDiagnosticParams>();
         auto workspace = findWorkspace(params.textDocument.uri);
+        if (client->capabilities.workspace && client->capabilities.workspace->diagnostics &&
+            client->capabilities.workspace->diagnostics->refreshSupport)
+            if (auto syntax = workspace->pendingDefinitionDiagnostics(params.textDocument.uri))
+            {
+                const auto document = workspace->fileResolver.getTextDocument(params.textDocument.uri);
+                scheduleDiagnostics(params.textDocument.uri, workspace, document->version(), PendingDiagnosticKind::Refresh);
+                client->sendResponse(id, *syntax);
+                return;
+            }
         response = workspace->documentDiagnostics(params, cancellationToken);
     }
     else if (method == "textDocument/onTypeFormatting")
@@ -397,6 +425,8 @@ void LanguageServer::onRequest(const id_type& id, const std::string& method, std
         bool handled = false;
         for (const WorkspaceFolderPtr& workspace : candidates)
         {
+            if (!client->getConfiguration(workspace->rootUri).platform.featureEnabled("commands.platform"))
+                continue;
             workspace->lazyInitialize();
             if (!workspace->platform)
                 continue;
@@ -443,6 +473,8 @@ void LanguageServer::onRequest(const id_type& id, const std::string& method, std
         ASSERT_PARAMS(baseParams, "luau-lsp/debug/viewInternalSource")
         auto params = baseParams->get<lsp::InternalSourceParams>();
         auto workspace = findWorkspace(params.textDocument.uri);
+        if (!client->getConfiguration(workspace->rootUri).platform.featureEnabled("debug.internalSource"))
+            throw JsonRpcException(lsp::ErrorCode::RequestFailed, "Viewing internal source is disabled for this workspace");
         auto textDocument = workspace->fileResolver.getTextDocument(params.textDocument.uri);
         if (!textDocument)
             throw JsonRpcException(lsp::ErrorCode::RequestFailed, "No managed text document for " + params.textDocument.uri.toString());
@@ -644,11 +676,53 @@ std::optional<json_rpc::JsonRpcMessage> LanguageServer::popMessage()
 {
     std::unique_lock guard(messagesMutex);
 
-    messagesCv.wait(guard,
-        [this]
+    while (messages.empty() && !shutdownRequested)
+    {
+        const auto next = std::min_element(pendingEditDiagnostics.begin(), pendingEditDiagnostics.end(),
+            [](const auto& a, const auto& b)
+            {
+                return a.second.due < b.second.due;
+            });
+        if (next == pendingEditDiagnostics.end())
         {
-            return !messages.empty() || shutdownRequested;
-        });
+            messagesCv.wait(guard);
+            continue;
+        }
+        if (messagesCv.wait_until(guard, next->second.due) != std::cv_status::timeout || !messages.empty() || shutdownRequested)
+            continue;
+
+        auto pending = pendingEditDiagnostics.extract(next);
+        guard.unlock();
+        const auto& edit = pending.mapped();
+        if (auto workspace = edit.workspace.lock())
+        {
+            const auto document = workspace->fileResolver.getTextDocument(pending.key());
+            if (document && document->version() == edit.version)
+            {
+                try
+                {
+                    switch (edit.kind)
+                    {
+                    case PendingDiagnosticKind::Open:
+                        workspace->pushDiagnostics(pending.key(), edit.version);
+                        break;
+                    case PendingDiagnosticKind::Edit:
+                        workspace->publishEditDiagnostics(pending.key(), edit.version, edit.dependents);
+                        break;
+                    case PendingDiagnosticKind::Refresh:
+                        workspace->documentDiagnostics(lsp::DocumentDiagnosticParams{{pending.key()}}, nullptr);
+                        client->refreshWorkspaceDiagnostics();
+                        break;
+                    }
+                }
+                catch (const std::exception& e)
+                {
+                    client->log(logging::Level::Error, "requests.diagnostics", e.what());
+                }
+            }
+        }
+        guard.lock();
+    }
 
     if (shutdownRequested)
         return std::nullopt;
@@ -769,12 +843,12 @@ lsp::InitializeResult LanguageServer::onInitialize(const lsp::InitializeParams& 
     {
         for (auto& folder : params.workspaceFolders.value())
         {
-            workspaceFolders.push_back(std::make_shared<WorkspaceFolder>(client, folder.name, folder.uri, defaultConfig));
+            workspaceFolders.push_back(std::make_shared<WorkspaceFolder>(client, folder.name, folder.uri, defaultConfig, true));
         }
     }
     else if (params.rootUri.has_value())
     {
-        workspaceFolders.push_back(std::make_shared<WorkspaceFolder>(client, "$ROOT", params.rootUri.value(), defaultConfig));
+        workspaceFolders.push_back(std::make_shared<WorkspaceFolder>(client, "$ROOT", params.rootUri.value(), defaultConfig, true));
     }
 
     isInitialized = true;
@@ -796,6 +870,21 @@ lsp::InitializeResult LanguageServer::onInitialize(const lsp::InitializeParams& 
     return result;
 }
 
+void LanguageServer::startSlangExport(const Uri& workspace, const ClientConfiguration& config)
+{
+    if ((workspace == Uri() && !workspaceFolders.empty()) || slangExports.count(workspace))
+        return;
+    if (auto task = luduvo::startSlangExport(config.platform, workspace, client); task.valid())
+        slangExports.emplace(workspace, std::move(task));
+}
+
+void LanguageServer::startSlangExportsWithGlobalConfiguration()
+{
+    startSlangExport(nullWorkspace->rootUri, client->globalConfig);
+    for (const auto& folder : workspaceFolders)
+        startSlangExport(folder->rootUri, client->globalConfig);
+}
+
 void LanguageServer::onInitialized([[maybe_unused]] const lsp::InitializedParams& params)
 {
     LUAU_TIMETRACE_SCOPE("LanguageServer::onInitialized", "LSP");
@@ -810,6 +899,7 @@ void LanguageServer::onInitialized([[maybe_unused]] const lsp::InitializedParams
         auto workspace = findWorkspace(workspaceUri, /* shouldInitialize = */ false);
 
         workspace->hasConfiguration = true;
+        startSlangExport(workspaceUri, config);
         if (!workspace->isReady)
             return;
 
@@ -873,6 +963,7 @@ void LanguageServer::onInitialized([[maybe_unused]] const lsp::InitializedParams
     {
         for (auto& folder : workspaceFolders)
             folder->hasConfiguration = true;
+        startSlangExportsWithGlobalConfiguration();
     }
 }
 
@@ -886,14 +977,55 @@ void LanguageServer::onDidOpenTextDocument(const lsp::DidOpenTextDocumentParams&
     // By default, we rely on the pull based diagnostics model (based on documentDiagnostic)
     // however if a client doesn't yet support it, we push the diagnostics instead
     if (!usingPullDiagnostics(client->capabilities))
-        workspace->pushDiagnostics(params.textDocument.uri, params.textDocument.version);
+    {
+        const auto& uri = params.textDocument.uri;
+        const auto version = params.textDocument.version;
+        if (auto syntax = workspace->pendingDefinitionDiagnostics(uri))
+        {
+            client->publishDiagnostics({uri, version, std::move(syntax->items)});
+            scheduleDiagnostics(uri, workspace, version, PendingDiagnosticKind::Open);
+        }
+        else
+            workspace->pushDiagnostics(uri, version);
+    }
 }
 
 void LanguageServer::onDidChangeTextDocument(const lsp::DidChangeTextDocumentParams& params)
 {
-    // Update in-memory file with new contents
-    auto workspace = findWorkspace(params.textDocument.uri);
-    workspace->updateTextDocument(params.textDocument.uri, params);
+    const auto& uri = params.textDocument.uri;
+    auto workspace = findWorkspace(uri);
+    const auto config = client->getConfiguration(workspace->rootUri);
+    const bool defer = config.platform.type == LSPPlatformConfig::Luduvo && config.platform.featureEnabled("diagnostics.deferEdits") &&
+                       !usingPullDiagnostics(client->capabilities);
+    auto dirty = workspace->updateTextDocument(uri, params, defer);
+    if (defer)
+        scheduleDiagnostics(uri, workspace, params.textDocument.version, PendingDiagnosticKind::Edit, dirty);
+    else if (auto pending = pendingEditDiagnostics.find(uri); pending != pendingEditDiagnostics.end())
+    {
+        if (pending->second.kind == PendingDiagnosticKind::Refresh && usingPullDiagnostics(client->capabilities))
+            scheduleDiagnostics(uri, workspace, params.textDocument.version, PendingDiagnosticKind::Refresh);
+        else
+            pendingEditDiagnostics.erase(pending);
+    }
+}
+
+void LanguageServer::scheduleDiagnostics(const lsp::DocumentUri& uri, const WorkspaceFolderPtr& workspace, size_t version,
+    PendingDiagnosticKind kind, const std::vector<Luau::ModuleName>& dependents)
+{
+    if (!workspace->fileResolver.getTextDocument(uri))
+        return;
+    if (kind == PendingDiagnosticKind::Refresh)
+        if (const auto existing = pendingEditDiagnostics.find(uri); existing != pendingEditDiagnostics.end() &&
+            existing->second.version == version && existing->second.kind == kind)
+            return;
+    auto& pending = pendingEditDiagnostics[uri];
+    pending.workspace = workspace;
+    pending.version = version;
+    pending.kind = kind;
+    pending.dependents.insert(pending.dependents.end(), dependents.begin(), dependents.end());
+    std::sort(pending.dependents.begin(), pending.dependents.end());
+    pending.dependents.erase(std::unique(pending.dependents.begin(), pending.dependents.end()), pending.dependents.end());
+    pending.due = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
 }
 
 void LanguageServer::onDidSaveTextDocument(const lsp::DidSaveTextDocumentParams& params)
@@ -904,6 +1036,7 @@ void LanguageServer::onDidSaveTextDocument(const lsp::DidSaveTextDocumentParams&
 
 void LanguageServer::onDidCloseTextDocument(const lsp::DidCloseTextDocumentParams& params)
 {
+    pendingEditDiagnostics.erase(params.textDocument.uri);
     // Release managed in-memory file
     auto workspace = findWorkspace(params.textDocument.uri);
     workspace->closeTextDocument(params.textDocument.uri);
@@ -927,7 +1060,9 @@ void LanguageServer::onDidChangeConfiguration(const lsp::DidChangeConfigurationP
         try
         {
             client->globalConfig = params.settings;
+            client->applyLaunchOverrides(client->globalConfig);
             logging::logger().configure(client->globalConfig.reporting);
+            startSlangExportsWithGlobalConfiguration();
         }
         catch (const std::exception& e)
         {
@@ -941,17 +1076,15 @@ void LanguageServer::onDidChangeWorkspaceFolders(const lsp::DidChangeWorkspaceFo
     // Erase all old folders (this is O(n^2))
     for (auto it = workspaceFolders.begin(); it != workspaceFolders.end();)
     {
-        auto name = (*it)->name;
-        if (std::find_if(params.event.removed.begin(), params.event.removed.end(),
-                [name](auto& w)
+        const auto root = (*it)->rootUri;
+        if (std::any_of(params.event.removed.begin(), params.event.removed.end(),
+                [&](const auto& folder)
                 {
-                    return w.name == name;
-                }) != std::end(params.event.removed))
+                    return folder.uri == root;
+                }))
         {
+            client->removeConfiguration(root);
             it = workspaceFolders.erase(it);
-
-            // Remove the configuration information for this folder
-            client->removeConfiguration((*it)->rootUri);
         }
         else
         {
@@ -963,7 +1096,15 @@ void LanguageServer::onDidChangeWorkspaceFolders(const lsp::DidChangeWorkspaceFo
     std::vector<lsp::DocumentUri> configItems{};
     for (auto& folder : params.event.added)
     {
-        workspaceFolders.emplace_back(std::make_shared<WorkspaceFolder>(client, folder.name, folder.uri, defaultConfig));
+        const auto existing = std::find_if(workspaceFolders.begin(), workspaceFolders.end(),
+            [&](const auto& workspace)
+            {
+                return workspace->rootUri == folder.uri;
+            });
+        if (existing != workspaceFolders.end())
+            (*existing)->name = folder.name;
+        else
+            workspaceFolders.emplace_back(std::make_shared<WorkspaceFolder>(client, folder.name, folder.uri, defaultConfig, true));
         configItems.emplace_back(folder.uri);
     }
     client->requestConfiguration(configItems);
@@ -999,4 +1140,6 @@ void LanguageServer::shutdown()
 
     messagesCv.notify_all();
     messageProcessorThread.join();
+    // The exit notification bypasses destruction of the server's local state.
+    slangExports.clear();
 }

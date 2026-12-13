@@ -15,16 +15,21 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from dumpLuduvoTypes import (
+    API_DOCS,
     CONTENT_MANIFEST_URL,
+    DEFINITION_FILENAMES,
     DefinitionsError,
     current_version,
     default_data_directory,
     fetch_bytes,
+    installed_definitions,
+    latest_snapshot,
+    remote_definitions,
+    snapshot_api_level,
 )
 
 
-ROOT = Path(__file__).resolve().parent / "api-docs" / "en-us"
-OUTPUT = ROOT / "resources.luduvo.json"
+INPUTS = API_DOCS / "inputs"
 COMPONENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 INSTANCE_DECLARATION = re.compile(r"^\s*declare\s+extern\s+type\s+Instance\s+with\s*$")
 INSTANCE_COMPONENT = re.compile(
@@ -32,10 +37,6 @@ INSTANCE_COMPONENT = re.compile(
 )
 NAMESPACE_COMPONENT = re.compile(
     r"^\s*read\s+([A-Za-z][A-Za-z0-9_]*)\s*:\s*(?:\w+Component|(?:\w+)?ComponentHandle)\s*,?\s*$"
-)
-DEFINITION_PATHS = (
-    ROOT / "globalTypes.luduvo.server.d.luau",
-    ROOT / "globalTypes.luduvo.client.d.luau",
 )
 RELEASE_CHANNEL_URL = "https://assets.luduvo.com/channels/stable/windows-x86_64.txt"
 
@@ -222,9 +223,11 @@ def instance_component_names(declaration_sources: list[str]) -> list[str]:
 
 
 def load_component_names(
-    components_path: Path = ROOT / "luduvo-components.json",
-    overrides_path: Path = ROOT / "luduvo-component-overrides.json",
+    components_path: Path = INPUTS / "luduvo-components.json",
+    overrides_path: Path = INPUTS / "luduvo-component-overrides.json",
     definition_paths: tuple[Path, ...] | None = None,
+    *,
+    declaration_sources: tuple[str, ...] | None = None,
 ) -> list[str]:
     try:
         components = json.loads(components_path.read_text(encoding="utf-8"))
@@ -234,11 +237,15 @@ def load_component_names(
 
     if not isinstance(components, list) or not isinstance(overrides, list):
         raise ResourceCatalogError("component catalogs must be JSON arrays")
-    paths = DEFINITION_PATHS if definition_paths is None else definition_paths
-    try:
-        declaration_sources = [path.read_text(encoding="utf-8") for path in paths]
-    except OSError as error:
-        raise ResourceCatalogError(f"could not read Luduvo declarations for component names: {error}") from error
+    if declaration_sources is None:
+        if definition_paths is None:
+            filenames = tuple(DEFINITION_FILENAMES[side] for side in ("server", "client"))
+            snapshot = latest_snapshot(*filenames)
+            definition_paths = tuple(snapshot / name for name in filenames)
+        try:
+            declaration_sources = tuple(path.read_text(encoding="utf-8") for path in definition_paths)
+        except OSError as error:
+            raise ResourceCatalogError(f"could not read Luduvo declarations for component names: {error}") from error
 
     names = sorted_unique(components + overrides + instance_component_names(declaration_sources))
     invalid = [name for name in names if not COMPONENT_NAME.fullmatch(name)]
@@ -322,23 +329,30 @@ def preserve_documented_objects(output: Path, catalog: dict) -> None:
             catalog["resources"]["object"] = objects
 
 
-def generate_from_content_root(
-    content_root: Path,
-    output: Path = OUTPUT,
-    editor_binary: Path | None = None,
-) -> dict:
-    version, prefabs = prefab_names_from_content_root(content_root)
-    components = load_component_names()
+def load_editor_binary(editor_binary: Path | None = None) -> bytes:
     editor_path = editor_binary or default_editor_binary()
     if editor_path is None:
-        editor = remote_editor_binary()
-    else:
-        if not editor_path.is_file():
-            raise ResourceCatalogError(f"could not find LuduvoEditor at {editor_path}")
-        try:
-            editor = editor_path.read_bytes()
-        except OSError as error:
-            raise ResourceCatalogError(f"could not read LuduvoEditor at {editor_path}: {error}") from error
+        return remote_editor_binary()
+    if not editor_path.is_file():
+        raise ResourceCatalogError(f"could not find LuduvoEditor at {editor_path}")
+    try:
+        return editor_path.read_bytes()
+    except OSError as error:
+        raise ResourceCatalogError(f"could not read LuduvoEditor at {editor_path}: {error}") from error
+
+
+def generate_from_content_root(
+    content_root: Path,
+    output: Path,
+    editor_binary: Path | None = None,
+    *,
+    editor: bytes | None = None,
+    declaration_sources: tuple[str, ...] | None = None,
+) -> dict:
+    version, prefabs = prefab_names_from_content_root(content_root)
+    components = load_component_names(declaration_sources=declaration_sources)
+    if editor is None:
+        editor = load_editor_binary(editor_binary)
     try:
         descriptions = extract_component_descriptions(editor, components)
     except ResourceCatalogError as error:
@@ -352,13 +366,18 @@ def generate_from_content_root(
 
 def generate_from_manifest(
     manifest_url: str,
-    output: Path = OUTPUT,
+    output: Path,
     release_channel_url: str = RELEASE_CHANNEL_URL,
+    *,
+    editor: bytes | None = None,
+    declaration_sources: tuple[str, ...] | None = None,
 ) -> dict:
     version, prefabs = remote_prefab_names(manifest_url)
-    components = load_component_names()
+    components = load_component_names(declaration_sources=declaration_sources)
     try:
-        descriptions = extract_component_descriptions(remote_editor_binary(release_channel_url), components)
+        if editor is None:
+            editor = remote_editor_binary(release_channel_url)
+        descriptions = extract_component_descriptions(editor, components)
     except ResourceCatalogError as error:
         print(f"warning: could not extract component descriptions: {error}")
         descriptions = {}
@@ -376,28 +395,44 @@ def parse_arguments() -> argparse.Namespace:
     source.add_argument("--content-manifest-url")
     parser.add_argument("--editor-binary", type=Path)
     parser.add_argument("--release-channel-url", default=RELEASE_CHANNEL_URL)
-    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--output", type=Path, help="destination (defaults to the active script API level folder)")
     return parser.parse_args()
 
 
 def main() -> int:
     arguments = parse_arguments()
     try:
-        output = arguments.output.expanduser().resolve()
         if arguments.content_manifest_url:
-            catalog = generate_from_manifest(arguments.content_manifest_url, output, arguments.release_channel_url)
+            content_root = None
+        elif arguments.content_root:
+            content_root = arguments.content_root.expanduser().resolve()
         else:
-            if arguments.content_root:
-                content_root = arguments.content_root.expanduser().resolve()
+            data_directory = (
+                arguments.data_directory.expanduser().resolve()
+                if arguments.data_directory
+                else default_data_directory().expanduser().resolve()
+            )
+            content_root = data_directory / "content"
+
+        declaration_sources = None
+        if arguments.output:
+            output = arguments.output.expanduser().resolve()
+        else:
+            sides = ("server", "client")
+            if arguments.content_manifest_url:
+                definitions = remote_definitions(arguments.content_manifest_url, surfaces=sides)
             else:
-                data_directory = (
-                    arguments.data_directory.expanduser().resolve()
-                    if arguments.data_directory
-                    else default_data_directory().expanduser().resolve()
-                )
-                content_root = data_directory / "content"
+                definitions = {side: installed_definitions(content_root, side) for side in sides}
+            declaration_sources = tuple(definitions[side][1] for side in sides)
+            output = API_DOCS / str(snapshot_api_level(definitions)) / "resources.luduvo.json"
+
+        if arguments.content_manifest_url:
+            catalog = generate_from_manifest(
+                arguments.content_manifest_url, output, arguments.release_channel_url, declaration_sources=declaration_sources
+            )
+        else:
             editor_binary = arguments.editor_binary.expanduser().resolve() if arguments.editor_binary else None
-            catalog = generate_from_content_root(content_root, output, editor_binary)
+            catalog = generate_from_content_root(content_root, output, editor_binary, declaration_sources=declaration_sources)
     except (DefinitionsError, ResourceCatalogError, OSError) as error:
         print(f"error: {error}")
         return 1

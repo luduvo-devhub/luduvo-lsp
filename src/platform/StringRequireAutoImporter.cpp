@@ -108,7 +108,9 @@ std::vector<StringRequireResult> computeAllStringRequires(const StringRequireAut
     size_t minimumLineNumber = computeMinimumLineNumberForRequire(*ctx.importsVisitor, ctx.hotCommentsLineNumber);
 
     auto fromUri = ctx.workspaceFolder->fileResolver.getUri(ctx.from);
-    auto availableAliases = ctx.workspaceFolder->fileResolver.getConfig(ctx.from, ctx.workspaceFolder->limits).aliases;
+    auto config = ctx.workspaceFolder->fileResolver.getConfig(ctx.from, ctx.workspaceFolder->limits);
+    ctx.workspaceFolder->platform->addRequireAliases(config);
+    const auto& availableAliases = config.aliases;
 
     auto processModule = [&](const Luau::ModuleName& moduleName)
     {

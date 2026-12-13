@@ -343,13 +343,30 @@ NLOHMANN_JSON_SERIALIZE_ENUM(LuduvoDefinitionConflictWinner, {
                                                                  {LuduvoDefinitionConflictWinner::DefinitionFiles, "definitionFiles"},
                                                              })
 
+struct ClientLuduvoDefinitionEnvironment
+{
+    std::optional<std::vector<std::string>> suffixes;
+    std::string file;
+    LuduvoScriptSide base = LuduvoScriptSide::Server;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClientLuduvoDefinitionEnvironment, suffixes, file, base)
+
 struct ClientLuduvoDefinitionsConfiguration
 {
-    /// Optional server declaration file. Takes precedence over the installed content store.
+    /// Zero selects the saved script API level when it is known.
+    uint32_t scriptApiLevel = 0;
+    std::map<std::string, ClientLuduvoDefinitionEnvironment> environments{
+        {"server", {std::vector<std::string>{".server.lua", ".server.luau"}, {}, LuduvoScriptSide::Server}},
+        {"client", {std::vector<std::string>{".client.lua", ".client.luau"}, {}, LuduvoScriptSide::Client}},
+        {"plugin", {std::vector<std::string>{".plugin.lua", ".plugin.luau", ".plugins.lua", ".plugins.luau"}, {}, LuduvoScriptSide::Server}},
+    };
+    /// Compatibility alias for environments.server.file.
     std::string serverOverride{};
-    /// Optional client declaration file. Takes precedence over the installed content store.
+    /// Compatibility alias for environments.client.file.
     std::string clientOverride{};
-    /// Script side used for files without an exact .client.lua[u] or .server.lua[u] suffix.
+    /// Environment used when no suffix or Studio plugin entrypoint matches.
+    std::optional<std::string> defaultEnvironment;
+    /// Compatibility alias used when defaultEnvironment is unset.
     LuduvoScriptSide defaultScriptSide = LuduvoScriptSide::Server;
     /// Controls whether Luduvo definitions and types.definitionFiles load together, exclusively, or as fallbacks.
     LuduvoGlobalDefinitionsPolicy globalPolicy = LuduvoGlobalDefinitionsPolicy::Combine;
@@ -359,7 +376,8 @@ struct ClientLuduvoDefinitionsConfiguration
     bool exposePrivateTypes = false;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    ClientLuduvoDefinitionsConfiguration, serverOverride, clientOverride, defaultScriptSide, globalPolicy, conflictWinner, exposePrivateTypes)
+    ClientLuduvoDefinitionsConfiguration, scriptApiLevel, environments, serverOverride, clientOverride, defaultEnvironment, defaultScriptSide, globalPolicy, conflictWinner,
+    exposePrivateTypes)
 
 enum struct LuduvoHoverPresentation
 {
@@ -379,7 +397,7 @@ struct ClientLuduvoHoverConfiguration
     std::optional<size_t> maxTitleLength = 96;
     /// Maximum type-definition length. A null value disables definition truncation.
     std::optional<size_t> maxTypeDefinitionLength = 2000;
-    std::vector<std::string> sections = {"title", "tags", "divider", "default", "deprecation", "summary", "resources", "divider", "type"};
+    std::vector<std::string> sections = {"title", "tags", "divider", "default", "deprecation", "summary", "notes", "resources", "divider", "type"};
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClientLuduvoHoverConfiguration, presentation, maxTitleLength, maxTypeDefinitionLength, sections)
 
@@ -605,6 +623,8 @@ struct ClientLuduvoConfiguration
     /// Luduvo's per-user Client directory. The content store lives below this directory.
     std::string dataDirectory{};
     ClientLuduvoDirectoriesConfiguration directories{};
+    /// Destination directory for the startup export of the installed Slang shader sources.
+    std::string slangExportPath{};
     ClientLuduvoContextConfiguration context{};
     /// Per-notification enablement overrides, keyed by stable Luduvo notification identifier.
     ClientLuduvoNotificationConfiguration notifications{};
@@ -616,15 +636,21 @@ struct ClientLuduvoConfiguration
     std::vector<ClientLuduvoBindingConfiguration> bindings{};
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    ClientLuduvoConfiguration, dataDirectory, directories, context, notifications, definitions, diagnostics, hover, resources, bindings)
+    ClientLuduvoConfiguration, dataDirectory, directories, slangExportPath, context, notifications, definitions, diagnostics, hover, resources, bindings)
 
 struct ClientPlatformConfiguration
 {
     LSPPlatformConfig type = LSPPlatformConfig::Luduvo;
     ClientLuduvoConfiguration luduvo{};
+    settings::CategoryConfiguration<bool> features{};
+
+    bool featureEnabled(std::string_view name, bool fallback = true) const
+    {
+        return features.resolve(name, fallback);
+    }
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClientPlatformConfiguration, type, luduvo);
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClientPlatformConfiguration, type, luduvo, features);
 
 // These are the passed configuration options by the client, prefixed with `luau-lsp.`
 // Here we also define the default settings

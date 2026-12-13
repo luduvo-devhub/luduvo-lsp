@@ -15,7 +15,8 @@ types_dump = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(types_dump)
 
 
-VALID_DEFINITIONS = """declare extern type Instance with
+VALID_DEFINITIONS = """-- Luduvo level 58 script API definitions (fixture)
+declare extern type Instance with
 end
 
 declare game: {}
@@ -60,6 +61,35 @@ class InstalledDefinitionsTests(unittest.TestCase):
         source, _, _ = types_dump.installed_definitions(root, "client")
 
         self.assertEqual(definition, source)
+
+
+    def test_repeated_surface_options_select_only_requested_snapshots(self):
+        temporary, root, definition = self.make_store()
+        self.addCleanup(temporary.cleanup)
+        version_root = definition.parents[1]
+        for surface in ("client", "plugin"):
+            (version_root / types_dump.SURFACE_FILES[surface]).write_text(
+                VALID_DEFINITIONS, encoding="utf-8"
+            )
+
+        archive = root / "api-docs"
+        outputs = {surface: archive / "58" / filename for surface, filename in types_dump.DEFINITION_FILENAMES.items()}
+        arguments = [
+            str(MODULE_PATH), "--content-root", str(root),
+            "--surface", "client", "--surface", "plugin", "--surface", "client",
+        ]
+        with (
+            mock.patch("sys.argv", arguments),
+            mock.patch.object(types_dump, "API_DOCS", archive),
+            mock.patch.object(types_dump, "write_text", wraps=types_dump.write_text) as write,
+        ):
+            self.assertEqual(0, types_dump.main())
+
+        self.assertEqual(
+            [outputs["client"], outputs["plugin"]],
+            [call.args[0] for call in write.call_args_list],
+        )
+        self.assertFalse(outputs["server"].exists())
 
 
 class RemoteDefinitionsTests(unittest.TestCase):
@@ -121,6 +151,17 @@ class RemoteDefinitionsTests(unittest.TestCase):
             with self.assertRaisesRegex(types_dump.DefinitionsError, "client"):
                 types_dump.remote_definitions(
                     self.manifest_url, self.content_base_url
+                )
+
+    def test_requires_an_explicit_plugin_alongside_other_surfaces(self):
+        responses = {
+            self.manifest_url: self.manifest(),
+            self.content_base_url + self.server_hash: b"declare game: {}\n",
+        }
+        with mock.patch.object(types_dump, "fetch_bytes", side_effect=responses.__getitem__):
+            with self.assertRaisesRegex(types_dump.DefinitionsError, "plugin"):
+                types_dump.remote_definitions(
+                    self.manifest_url, self.content_base_url, ("server", "plugin")
                 )
 
     def test_rejects_an_invalid_content_hash(self):

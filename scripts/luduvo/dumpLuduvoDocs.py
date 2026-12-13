@@ -148,6 +148,11 @@ def documented_details(body: str, paragraphs: list[str]) -> dict:
     return details
 
 
+def set_documentation_field(record: dict, field: str, value: object, source: str) -> None:
+    record[field] = value
+    record.setdefault("documentation_sources", {})[field] = source
+
+
 def build_documentation(api: list[dict]) -> dict[str, dict]:
     """Project API records onto the documentation symbols the LSP resolves."""
     docs = {}
@@ -166,35 +171,51 @@ def build_documentation(api: list[dict]) -> dict[str, dict]:
                 entry[key] = record[key]
         if entry:
             for symbol in record["documentation_symbols"]:
-                docs[symbol] = docs.get(symbol, {}) | entry
+                previous = docs.get(symbol, {})
+                sources = {key: value for key, value in previous.get("documentation_sources", {}).items() if key not in entry}
+                sources.update({key: value for key, value in record.get("documentation_sources", {}).items() if key in entry})
+                merged = previous | entry
+                if sources:
+                    merged["documentation_sources"] = sources
+                else:
+                    merged.pop("documentation_sources", None)
+                docs[symbol] = merged
     return dict(sorted(docs.items()))
 
 
+def is_studio_reference(path: str) -> bool:
+    return path.startswith("apidocs/") and path.endswith(".md") and not path.startswith("apidocs/pages/")
+
+
 def enrich_from_mcp(api: list[dict], archive: Path) -> int:
-    """Add matching prose and examples from Studio's embedded API reference."""
-    sections = {}
     try:
         with ZipFile(archive) as bundle:
-            # Generated entries are fallbacks for hand-written reference pages.
-            paths = sorted(bundle.namelist(), key=lambda path: (not path.startswith("apidocs/generated/"), path))
-            for path in paths:
-                if not path.startswith("apidocs/") or not path.endswith(".md") or path.startswith("apidocs/pages/"):
-                    continue
-                destination = PurePosixPath(path)
-                owner = destination.parent.name if len(destination.parts) == 4 else destination.stem
-                name = None
-                parts = re.split(r"(?m)^(#{1,2}) ([^\n]+)\n", bundle.read(path).decode("utf-8").replace("\r\n", "\n"))
-                for level, title, body in zip(parts[1::3], parts[2::3], parts[3::3]):
-                    if level == "#":
-                        owner, name = title.strip(), None
-                    else:
-                        name = title.strip()
-                    if body.strip():
-                        sections[(owner, name)] = (path, body.strip())
+            docs = {path: bundle.read(path).decode("utf-8") for path in bundle.namelist() if is_studio_reference(path)}
     except (BadZipFile, OSError, UnicodeError) as error:
-        raise WebsiteIndexError(f"could not read Studio MCP docs archive {archive}: {error}") from error
+        raise WebsiteIndexError(f"could not read Studio docs archive {archive}: {error}") from error
+    return enrich_from_studio_docs(api, docs, source="mcp")
+
+
+def enrich_from_studio_docs(api: list[dict], docs: dict[str, str], *, source: str = "studio") -> int:
+    """Fill absent descriptions and examples from Studio's embedded reference."""
+    sections = {}
+    # Generated entries are fallbacks for hand-written reference pages.
+    for path in sorted(docs, key=lambda path: (not path.startswith("apidocs/generated/"), path)):
+        if not is_studio_reference(path):
+            continue
+        destination = PurePosixPath(path)
+        owner = destination.parent.name if len(destination.parts) == 4 else destination.stem
+        name = None
+        parts = re.split(r"(?m)^(#{1,2}) ([^\n]+)\n", docs[path].replace("\r\n", "\n"))
+        for level, title, body in zip(parts[1::3], parts[2::3], parts[3::3]):
+            if level == "#":
+                owner, name = title.strip(), None
+            else:
+                name = title.strip()
+            if body.strip():
+                sections[(owner, name)] = (path, body.strip())
     if not sections:
-        raise WebsiteIndexError(f"Studio MCP docs archive {archive} has no API reference sections")
+        raise WebsiteIndexError("Studio docs have no API reference sections")
 
     matched = 0
     for record in api:
@@ -210,9 +231,9 @@ def enrich_from_mcp(api: list[dict], archive: Path) -> int:
         summary = re.split(r"\n\s*\n|\n(?:Type|Default|Example|Effects|Errors):|\n```", markdown, maxsplit=1)[0]
         if summary and not summary.startswith(("```", "- ")) and not record["documentation"]:
             summary = re.sub(r"\[([^\]]+)\]\([^()]+\)", r"\1", summary)
-            record["documentation"] = " ".join(summary.split())
+            set_documentation_field(record, "documentation", " ".join(summary.split()), source)
         if not record.get("code_sample") and (example := re.search(r"^```luau\n(.*?)^```", markdown, re.MULTILINE | re.DOTALL)):
-            record["code_sample"] = example[1].strip()
+            set_documentation_field(record, "code_sample", example[1].strip(), source)
         record["mcp_resource"] = path
         matched += 1
     return matched
@@ -284,7 +305,8 @@ def enrich_from_website(api: list[dict], source: str, reference_url: str) -> Non
             continue
         record["learn_more_link"] = urljoin(reference_base, path)
         paragraphs = Paragraphs(body).paragraphs
-        record.update(documented_details(body, paragraphs))
+        for field, value in documented_details(body, paragraphs).items():
+            set_documentation_field(record, field, value, "website")
         website_summary = summary(paragraphs, "#" not in path, record.get("deprecation"))
         if website_summary:
-            record["documentation"] = website_summary
+            set_documentation_field(record, "documentation", website_summary, "website")

@@ -2,6 +2,7 @@
 #include "Fixture.h"
 #include "Platform/luduvo/diagnostics/LuduvoDiagnosticAdapter.hpp"
 #include "Platform/luduvo/diagnostics/LuduvoDiagnostics.hpp"
+#include "Platform/luduvo/schema/LuduvoSchemaIndex.hpp"
 
 #include <algorithm>
 #include <string>
@@ -26,7 +27,78 @@ std::vector<lsp::Diagnostic> diagnosticsFor(LuduvoFixture& fixture, const Uri& d
 
 TEST_SUITE_BEGIN("LuduvoDiagnostics");
 
-TEST_CASE("bundled_luduvo_deprecation_metadata_uses_luau_lint")
+TEST_CASE("net_reports_incompatible_registrations_with_related_location")
+{
+    const std::string definitions = "declare Net: { ToServer: (...any) -> any, ToClients: (...any) -> any }";
+    LuduvoFixture fixture("net_conflicting_declaration", {}, definitions, definitions);
+    const auto document = fixture.newDocument("main.server.luau", R"(--!strict
+        Net.ToServer("Bad", { Amount = 0 })
+        Net.ToServer("Bad", { Amount = "" })
+        Net.ToServer("Good", { Text = "one" })
+        Net.ToServer("Good", { Text = "two" }, { Timing = "Arrival", Reliable = true })
+        Net.ToServer("Alias", { Count = 0 })
+        Net.ToServer("Alias", { Quantity = 0 })
+        if condition then
+            Net.ToClients("Good", {})
+        end
+        local Net = { ToServer = function(...: any) end }
+        Net.ToServer("Good", {})
+    )");
+    const auto diagnostics = diagnosticsFor(fixture, document);
+    const auto result = findDiagnostic(diagnostics, "net.conflicting-declaration");
+    REQUIRE(result);
+    CHECK(result->message.find("field 'Amount' differs") != std::string::npos);
+    REQUIRE(result->relatedInformation.size() == 1);
+    CHECK(result->relatedInformation.front().location.range.start.line == 2);
+    CHECK(std::count_if(diagnostics.begin(), diagnostics.end(), [](const auto& diagnostic)
+    {
+        return diagnostic.code == std::optional<std::variant<std::string, int>>("luduvo/net.conflicting-declaration");
+    }) == 2);
+}
+
+TEST_CASE("net_compares_with_indexed_project_declarations")
+{
+    const std::string definitions = "declare Net: { ToServer: (...any) -> any }";
+    LuduvoFixture fixture("net_project_conflicts", {}, definitions, definitions);
+    const auto document = fixture.newDocument("main.server.luau", "Net.ToServer('Ready', {}, { Reliable = false })");
+    const auto name = fixture.workspace.fileResolver.getModuleName(document);
+    fixture.workspace.checkStrict(name, nullptr);
+    const auto source = fixture.workspace.frontend.getSourceModule(name);
+    REQUIRE(source);
+    const auto module = fixture.workspace.getModule(name);
+    REQUIRE(module);
+    luduvo::ProjectSchemas project;
+    const auto other = luduvo::normalizeContextPath(fixture.tempDir.path() + "/other.luau");
+    project.scripts[other] = luduvo::extractScriptSchema(other, "Net.ToServer('Ready')");
+    const auto findings = collectLuduvoPlatformDiagnostics({}, {name, document, *source, module}, &project);
+    const auto conflict = std::find_if(findings.begin(), findings.end(),
+        [](const auto& finding) { return finding.code == "luduvo/net.conflicting-declaration"; });
+    REQUIRE(conflict != findings.end());
+    CHECK(conflict->message.find("Reliable differs") != std::string::npos);
+    REQUIRE(conflict->related);
+    CHECK(conflict->related->location.uri == Uri::file(other));
+}
+
+TEST_CASE("component_presence_requires_the_platform_feature")
+{
+    const std::string definitions = R"(
+        declare extern type Entity with
+            Position: vector
+        end
+        declare self: Entity
+    )";
+    const std::string source = "--!strict\nif self.Position then print(self) end";
+    auto configuration = Luau::LanguageServer::defaultTestClientConfiguration();
+
+    LuduvoFixture disabled("component_presence_disabled", configuration, definitions, definitions);
+    CHECK_FALSE(findDiagnostic(diagnosticsFor(disabled, disabled.newDocument("presence.server.luau", source)), "component.presence"));
+
+    configuration.platform.features.categories["luduvo.diagnostics.component.presence"] = true;
+    LuduvoFixture enabled("component_presence_enabled", configuration, definitions, definitions);
+    CHECK(findDiagnostic(diagnosticsFor(enabled, enabled.newDocument("presence.server.luau", source)), "component.presence"));
+}
+
+TEST_CASE("legacy_luduvo_deprecation_metadata_uses_luau_lint")
 {
     const std::string definitions = R"(
         declare extern type Instance with
@@ -36,7 +108,8 @@ TEST_CASE("bundled_luduvo_deprecation_metadata_uses_luau_lint")
         declare self: Instance
         declare game: { Tags: { Add: (tag: string) -> () } }
     )";
-    LuduvoFixture fixture("luduvo_api_deprecation", Luau::LanguageServer::defaultTestClientConfiguration(), definitions, definitions);
+    LuduvoFixture fixture(
+        "luduvo_api_deprecation", LuduvoFixture::Api::Legacy54, Luau::LanguageServer::defaultTestClientConfiguration(), definitions, definitions);
     const auto document = fixture.newDocument("main.server.luau", R"(
         local old = self.NightSky
         local current = self.Panorama
@@ -80,7 +153,7 @@ TEST_CASE("empty_world_query_ignores_nonempty_and_shadowed_calls")
 
 TEST_CASE("minimum_argument_rules_match_global_paths_and_named_type_members")
 {
-    LuduvoFixture fixture("luduvo_minimum_arguments_symbols");
+    LuduvoFixture fixture("luduvo_minimum_arguments_symbols", LuduvoFixture::Api::Legacy54);
     const Uri document = fixture.newDocument("query.server.luau", R"(
         game.World:Query()
         local world = game.World
@@ -102,12 +175,18 @@ TEST_CASE("workspace_diagnostics_resolve_luduvo_calls_through_local_aliases")
 {
     ClientConfiguration config = Luau::LanguageServer::defaultTestClientConfiguration();
     config.diagnostics.workspace = true;
-    LuduvoFixture fixture("luduvo_workspace_diagnostic_alias", config);
-    fixture.tempDir.write_child("query.server.luau", "local world = game.World\nworld.Query()");
+    const std::string definitions = "declare game: { World: { Query: (...string) -> () } }";
+    LuduvoFixture fixture("luduvo_workspace_diagnostic_alias", config, definitions, definitions);
+    const auto document = Uri::file(fixture.tempDir.write_child("query.server.luau", "local world = game.World\nworld.Query()"));
 
-    const lsp::WorkspaceDiagnosticReport report = fixture.workspace.workspaceDiagnostics({});
-    REQUIRE_EQ(report.items.size(), 1);
-    CHECK(findDiagnostic(report.items[0].items, "world.empty-query"));
+    const auto report = fixture.workspace.workspaceDiagnostics({});
+    const auto documentReport = std::find_if(report.items.begin(), report.items.end(),
+        [&](const lsp::WorkspaceDocumentDiagnosticReport& item)
+        {
+            return item.uri == document;
+        });
+    REQUIRE(documentReport != report.items.end());
+    CHECK(findDiagnostic(documentReport->items, "world.empty-query"));
 }
 
 TEST_CASE("call_rules_do_not_match_user_types_with_luduvo_names")
@@ -374,7 +453,7 @@ TEST_CASE("invalid_nolint_directive_is_a_configurable_luduvo_diagnostic")
 
 TEST_CASE("event_table_write_checks_use_receiver_types_without_project_context")
 {
-    LuduvoFixture fixture("event_writes");
+    LuduvoFixture fixture("event_writes", LuduvoFixture::Api::Legacy54);
     const auto uri = fixture.newDocument("writes.server.luau", R"(
         local function write(events: EventTable, column: EventColumn, key: string, row: number)
             events[key] = column
@@ -402,19 +481,52 @@ TEST_CASE("event_table_write_checks_use_receiver_types_without_project_context")
 
 TEST_CASE("event_table_write_rule_can_be_suppressed")
 {
-    LuduvoFixture fixture("event_writes_suppressed");
+    LuduvoFixture fixture("event_writes_suppressed", LuduvoFixture::Api::Legacy54);
     const auto uri = fixture.newDocument("writes.server.luau", R"(--!nolint luduvo/event-table.write
         local function write(column: EventColumn) column[1] = 2 end
     )");
     CHECK_FALSE(findDiagnostic(diagnosticsFor(fixture, uri), "event-table.write"));
 }
 
+TEST_CASE("network diagnostics follow the selected script API")
+{
+    const std::string definitions = R"(
+        declare Net: { ToServer: (...any) -> any }
+        declare game: { EventTable: typeof(setmetatable(
+            {} :: { ToClients: number },
+            {} :: { __call: (self: any, name: string, direction: number, fields: {any}) -> () }
+        )) }
+    )";
+    for (const uint32_t level : {0u, 54u, 58u, 62u})
+    {
+        CAPTURE(level);
+        auto config = Luau::LanguageServer::defaultTestClientConfiguration();
+        config.platform.luduvo.definitions.scriptApiLevel = level;
+        LuduvoFixture fixture("network_rule_level_" + std::to_string(level), config, definitions, definitions);
+        const auto uri = fixture.newDocument("schema.server.luau",
+            R"(
+                game.EventTable("Test", game.EventTable.ToClients, {{"field", "invalid"}})
+                Net.ToServer("Bad", { Amount = 0 })
+                Net.ToServer("Bad", { Amount = "" })
+            )");
+        const auto diagnostics = diagnosticsFor(fixture, uri);
+        CHECK((findDiagnostic(diagnostics, "event-table.fields.type") != nullptr) == (level < 58));
+        CHECK((findDiagnostic(diagnostics, "net.conflicting-declaration") != nullptr) == (level == 0 || level >= 58));
+    }
+}
+
 TEST_CASE("event_schema_literal_rules_report_independently")
 {
-    LuduvoFixture fixture("schema_validation");
+    const std::string definitions = R"(
+        declare game: { EventTable: typeof(setmetatable(
+            {} :: { ToClients: number, String: number },
+            {} :: { __call: (self: any, name: string, direction: number, fields: {any}) -> () }
+        )) }
+    )";
+    LuduvoFixture fixture("schema_validation", Luau::LanguageServer::defaultTestClientConfiguration(), definitions, definitions);
     const auto uri = fixture.newDocument("schema.server.luau", R"(
         local ET = game.EventTable
-        ET("Test", ET.ToClients, {
+        game.EventTable("Test", ET.ToClients, {
             {"", ET.String},
             {"abcdefghijklmnopqrstuvwxyz123456", ET.String},
             {"Push", ET.String},
@@ -434,6 +546,12 @@ TEST_CASE("event_schema_literal_rules_report_independently")
     const auto invalidType = findDiagnostic(diagnostics, "event-table.fields.type");
     REQUIRE(invalidType);
     CHECK_EQ(invalidType->range.start.line, 9);
+
+    fixture.client.globalConfig.platform.features.categories["luduvo.diagnostics.event-table.fields.type"] = false;
+    fixture.workspace.setupWithConfiguration(fixture.client.globalConfig);
+    const auto filtered = diagnosticsFor(fixture, uri);
+    CHECK_FALSE(findDiagnostic(filtered, "event-table.fields.type"));
+    CHECK(findDiagnostic(filtered, "event-table.fields.duplicate"));
 }
 
 TEST_CASE("event schema field type reports the affected field and rejects invalid expressions")

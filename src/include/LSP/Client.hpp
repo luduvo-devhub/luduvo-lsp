@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <map>
 #include <optional>
 #include <mutex>
 #include <memory>
@@ -27,7 +28,10 @@ struct DocumentationMetadata
     std::string deprecation;
     std::string documentedDefault;
     std::vector<std::string> notes;
+    std::map<std::string, std::string> documentationSources;
 };
+
+using DocumentationMetadataMap = std::unordered_map<Luau::DocumentationSymbol, DocumentationMetadata>;
 
 /// Base client interface. LSPClient provides a full LSP implementation;
 /// other subclasses (e.g. CliClient) can override only what they need.
@@ -57,7 +61,7 @@ public:
     /// Parsed documentation database
     Luau::DocumentationDatabase documentation{};
     /// Presentation metadata that the upstream Luau documentation model cannot represent.
-    std::unordered_map<Luau::DocumentationSymbol, DocumentationMetadata> documentationMetadata{};
+    DocumentationMetadataMap documentationMetadata{};
     /// Global configuration. These are the default settings that we will use if we don't have the workspace stored in configStore
     ClientConfiguration globalConfig{};
 
@@ -94,6 +98,10 @@ public:
     virtual void sendProgress(const lsp::ProgressParams& params) {}
 
     virtual void createWorkDoneProgress(const lsp::ProgressToken& token) {}
+    virtual bool requestWorkDoneProgress(const lsp::ProgressToken& token, const ResponseHandler& handler)
+    {
+        return false;
+    }
 
     virtual void sendWorkDoneProgressBegin(const lsp::ProgressToken& token, const std::string& title,
         std::optional<std::string> message = std::nullopt, std::optional<uint8_t> percentage = std::nullopt)
@@ -131,6 +139,9 @@ public:
     std::unordered_map<Uri, ClientConfiguration, UriHash> configStore{};
 
     ConfigChangedCallback configChangedCallback;
+    std::optional<uint32_t> launchScriptApiLevel;
+    std::map<std::string, bool> launchFeatures;
+    void applyLaunchOverrides(ClientConfiguration& config) const;
 
     std::optional<lsp::ProgressToken> workspaceDiagnosticsToken = std::nullopt;
     std::optional<id_type> workspaceDiagnosticsRequestId = std::nullopt;
@@ -163,6 +174,7 @@ public:
         sendNotification("$/progress", params);
     }
     void createWorkDoneProgress(const lsp::ProgressToken& token) override;
+    bool requestWorkDoneProgress(const lsp::ProgressToken& token, const ResponseHandler& handler) override;
     void sendWorkDoneProgressBegin(const lsp::ProgressToken& token, const std::string& title, std::optional<std::string> message = std::nullopt,
         std::optional<uint8_t> percentage = std::nullopt) override;
     void sendWorkDoneProgressReport(const lsp::ProgressToken& token, std::optional<std::string> message = std::nullopt,

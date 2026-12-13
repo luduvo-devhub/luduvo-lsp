@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <set>
 #include <map>
 
@@ -64,7 +65,8 @@ nlohmann::json worldDumpScene(const WorldDumpSnapshot& snapshot)
         entity["name"] = instance.name;
         entities.push_back(std::move(entity));
     }
-    return {{"format", snapshot.sceneFormat ? json(snapshot.sceneFormat) : json(nullptr)}, {"roots", roots}, {"prefabs", snapshot.prefabs},
+    return {{"format", snapshot.sceneFormat ? json(snapshot.sceneFormat) : json(nullptr)},
+        {"api", snapshot.scriptApiLevel ? json(*snapshot.scriptApiLevel) : json(nullptr)}, {"roots", roots}, {"prefabs", snapshot.prefabs},
         {"singletons", snapshot.singletons}, {"entities", std::move(entities)}};
 }
 
@@ -81,6 +83,8 @@ void to_json(nlohmann::json& output, const WorldDumpSnapshot& snapshot)
         {"scene", worldDumpScene(snapshot)}, {"studio", std::move(studio)}};
     if (!snapshot.scriptHandles.empty())
         output["scriptHandles"] = snapshot.scriptHandles;
+    if (!snapshot.liveChildren.empty())
+        output["liveChildren"] = snapshot.liveChildren;
 }
 void from_json(const nlohmann::json& json, WorldDumpSnapshot& snapshot)
 {
@@ -97,6 +101,8 @@ void from_json(const nlohmann::json& json, WorldDumpSnapshot& snapshot)
         snapshot.inputSource = capture.at("inputSource").get<WorldDumpSource>();
         if (const auto handles = json.find("scriptHandles"); handles != json.end())
             handles->get_to(snapshot.scriptHandles);
+        if (const auto children = json.find("liveChildren"); children != json.end())
+            children->get_to(snapshot.liveChildren);
         const auto& studio = json.at("studio");
         if (!studio.is_null())
         {
@@ -174,6 +180,7 @@ nlohmann::json worldDumpMetadata(const WorldDumpSnapshot& snapshot)
         {"tick", snapshot.sceneFormat ? nlohmann::json(nullptr) : nlohmann::json(snapshot.tick)},
         {"commandSequence", snapshot.sceneFormat ? nlohmann::json(nullptr) : nlohmann::json(snapshot.commandSequence)},
         {"sceneFormat", snapshot.sceneFormat ? nlohmann::json(snapshot.sceneFormat) : nlohmann::json(nullptr)},
+        {"scriptApiLevel", snapshot.scriptApiLevel ? nlohmann::json(*snapshot.scriptApiLevel) : nlohmann::json(nullptr)},
         {"producer", snapshot.sceneFormat ? "ldv-dump" : "world.dump"},
         {"capturedAtUnixMs", snapshot.capturedAtUnixMs ? nlohmann::json(snapshot.capturedAtUnixMs) : nlohmann::json(nullptr)},
         {"capturedAt", snapshot.capturedAtUnixMs ? nlohmann::json(formatContextTimestamp(snapshot.capturedAtUnixMs)) : nlohmann::json(nullptr)},
@@ -329,6 +336,13 @@ static WorldDumpSnapshot readScene(const nlohmann::json& scene, int format)
 
     WorldDumpSnapshot snapshot;
     snapshot.sceneFormat = format;
+    if (const auto api = scene.find("api"); api != scene.end() && api->is_number_integer())
+    {
+        const auto level = api->get<uint64_t>();
+        // ldv-dump uses zero for files that are not places.
+        if (level > 0 && level <= std::numeric_limits<uint32_t>::max())
+            snapshot.scriptApiLevel = static_cast<uint32_t>(level);
+    }
     snapshot.prefabs = scene.at("prefabs");
     snapshot.singletons = scene.at("singletons");
     snapshot.instances.reserve(entities.size());

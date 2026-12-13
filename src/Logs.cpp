@@ -28,7 +28,7 @@ static constexpr std::string_view categories[] = {"server", "server.lifecycle", 
     "workspace.files", "workspace.definitions", "bindings", "bindings.resources", "bindings.colors", "analysis", "analysis.diagnostics", "requests",
     "requests.hover", "requests.completion", "requests.signatureHelp", "context", "context.tracking", "context.snapshots", "context.refresh",
     "helper", "helper.lifecycle", "helper.clients", "helper.commands", "helper.storage", "helper.cleanup", "helper.autodump",
-    "helper.autodump.process", "helper.autodump.autosaves", "context.schemas", "context.exports", "bindings.schemas", "other"};
+    "helper.autodump.process", "helper.autodump.autosaves", "context.schemas", "context.exports", "bindings.schemas", "documentation", "documentation.sources", "other"};
 
 std::string_view name(Level level)
 {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Platform/luduvo/context/LuduvoWorldDump.hpp"
+#include "Platform/luduvo/context/LuduvoCaptureFeatures.hpp"
 
 #include <map>
 #include <optional>
@@ -47,8 +48,11 @@ struct ContextClientProject
     std::string id;
     std::string name;
     std::string directory;
+    bool liveStudio = true;
+    bool studioHandles = true;
+    bool studioHierarchy = true;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ContextClientProject, id, name, directory)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ContextClientProject, id, name, directory, liveStudio, studioHandles, studioHierarchy)
 
 struct ContextClientRegistration
 {
@@ -146,14 +150,16 @@ public:
     ContextClientUpdate updateClientProjects(
         uint64_t processId, uint64_t startToken, const std::string& workspaceDirectory, const std::vector<ContextClientProject>& projects) const;
     std::vector<ContextClientRegistration> clientRegistrations(bool includeDead = true) const;
-    std::vector<std::string> liveProjectIds() const;
+    std::vector<std::string> liveProjectIds(bool requireLiveStudio = false) const;
+    std::map<std::string, CaptureFeatures> liveStudioProjects() const;
     size_t liveClientCount() const;
     ContextStoreResult selectProjectForScript(
         const std::string& workspaceDirectory, const std::string& scriptPath, const std::string& projectId) const;
     ContextStoreResult resetProjectForScript(const std::string& workspaceDirectory, const std::string& scriptPath) const;
     std::optional<WorldDumpSnapshot> loadAlternateWorld(const ContextProject& project) const;
     std::optional<WorldDumpSnapshot> loadWorld(const std::string& projectId, std::string* error = nullptr) const;
-    std::optional<WorldDumpSnapshot> resolveWorld(const ContextProject& project, nlohmann::json* captureDetails = nullptr) const;
+    std::optional<WorldDumpSnapshot> resolveWorld(
+        const ContextProject& project, nlohmann::json* captureDetails = nullptr, CaptureFeatures features = {}) const;
     ContextCleanupSummary cleanupCandidates() const;
     std::optional<ContextStatus> status(std::string* error = nullptr) const;
     std::optional<ContextOverview> overview(std::string* error = nullptr) const;

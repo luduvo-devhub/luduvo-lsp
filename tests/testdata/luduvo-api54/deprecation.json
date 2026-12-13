@@ -1,0 +1,10 @@
+{
+  "@luduvo/server/globaltype/Instance.NightSky": {
+    "deprecated": true,
+    "deprecation": "Pick the Starry Night cube under Platform > Skies as the Panorama."
+  },
+  "@luduvo/server/global/game.Tags.Add": {
+    "deprecated": true,
+    "deprecation": "Call Instance:AddComponent with `game.World.Pair(\"Tag\", tag)`."
+  }
+}

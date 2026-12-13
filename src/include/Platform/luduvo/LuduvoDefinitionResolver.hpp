@@ -2,6 +2,7 @@
 
 #include "LSP/ClientConfiguration.hpp"
 #include "LSP/Uri.hpp"
+#include "Platform/luduvo/LuduvoApiProfile.hpp"
 
 #include <optional>
 #include <string>
@@ -13,6 +14,10 @@ enum struct LuduvoDefinitionKind
     Server,
     Client,
 };
+
+std::optional<Uri> findLuduvoProjectRoot(const Uri& location);
+
+std::optional<uint32_t> findSavedLuduvoApiLevel(const ClientLuduvoConfiguration& configuration, const std::string& projectDirectory);
 
 struct LuduvoDefinitionCandidate
 {
@@ -36,6 +41,11 @@ std::optional<std::string> getDefaultLuduvoDataDirectory();
 /// Resolves and validates the installed content version selected by `content/current`.
 std::optional<LuduvoActiveContent> resolveActiveLuduvoContent(const ClientLuduvoConfiguration& configuration, std::string* error = nullptr);
 
-/// Resolves override, installed, and embedded definition candidates in priority order.
+/// Resolves configured, project, installed, and embedded declaration candidates in priority order.
 std::vector<LuduvoDefinitionCandidate> resolveLuduvoDefinitionCandidates(
-    LuduvoDefinitionKind kind, const ClientLuduvoConfiguration& configuration, std::string_view embeddedDefinitions);
+    LuduvoDefinitionKind kind, const ClientLuduvoConfiguration& configuration, std::string_view embeddedDefinitions,
+    uint32_t apiLevel = 0, std::string_view projectDirectory = {}, std::string_view workspaceDirectory = {});
+
+std::vector<LuduvoDefinitionCandidate> resolveLuduvoPluginDefinitionCandidates(
+    const ClientLuduvoConfiguration& configuration, std::string_view embeddedDefinitions,
+    uint32_t apiLevel, std::string_view projectDirectory, std::string_view workspaceDirectory);

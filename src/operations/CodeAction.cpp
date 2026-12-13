@@ -270,6 +270,9 @@ lsp::WorkspaceEdit WorkspaceFolder::computeOrganiseRequiresEdit(const lsp::Docum
 
 lsp::CodeActionResult WorkspaceFolder::codeAction(const lsp::CodeActionParams& params, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("codeActions"))
+        return {};
+
     std::vector<lsp::CodeAction> result;
 
     if (!params.context.wants(lsp::CodeActionKind::QuickFix) && !params.context.wants(lsp::CodeActionKind::Source) &&
@@ -480,5 +483,8 @@ lsp::CodeActionResult WorkspaceFolder::codeAction(const lsp::CodeActionParams& p
 
 lsp::CodeAction WorkspaceFolder::codeActionResolve(const lsp::CodeAction& action, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("codeActions"))
+        return action;
+
     return resolveRefactoring(action, *this, cancellationToken);
 }

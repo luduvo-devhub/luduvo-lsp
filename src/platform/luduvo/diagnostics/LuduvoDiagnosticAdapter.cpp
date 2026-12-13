@@ -102,16 +102,18 @@ LuduvoDiagnosticConfigurationResult resolveLuduvoDiagnosticConfiguration(const C
     return result;
 }
 
-std::vector<PlatformDiagnostic> collectLuduvoPlatformDiagnostics(const LuduvoDiagnosticSettings& settings, const PlatformDiagnosticContext& context)
+std::vector<PlatformDiagnostic> collectLuduvoPlatformDiagnostics(const LuduvoDiagnosticSettings& settings, const PlatformDiagnosticContext& context,
+    const luduvo::ProjectSchemas* project)
 {
     const std::vector<LuduvoDiagnostic> luduvoDiagnostics =
-        collectLuduvoDiagnostics({std::filesystem::path(context.uri.fsPath()), context.sourceModule, context.module, settings});
+        collectLuduvoDiagnostics({std::filesystem::path(context.uri.fsPath()), context.sourceModule, context.module, settings, project});
 
     std::vector<PlatformDiagnostic> result;
     result.reserve(luduvoDiagnostics.size());
     for (const LuduvoDiagnostic& diagnostic : luduvoDiagnostics)
     {
-        result.push_back({"luduvo/" + diagnostic.ruleId, "Luduvo", diagnostic.location, diagnostic.message, platformSeverity(diagnostic.severity)});
+        result.push_back({"luduvo/" + diagnostic.ruleId, "Luduvo", diagnostic.location, diagnostic.message, platformSeverity(diagnostic.severity),
+            diagnostic.related});
     }
     return result;
 }

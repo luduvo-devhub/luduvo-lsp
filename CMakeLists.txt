@@ -54,21 +54,46 @@ endif ()
 add_subdirectory(luau)
 add_library(Luau.LanguageServer STATIC)
 
-# Bundle Luduvo-specific declarations into the executable
+# Bundle the same API snapshots that ship in the release archive.
 set(LUDUVO_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/luduvo")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/globalTypes.luduvo.server.d.luau"
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/globalTypes.luduvo.client.d.luau")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/globalTypes.luduvo.server.d.luau" LUDUVO_SERVER_DEFINITIONS)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/globalTypes.luduvo.client.d.luau" LUDUVO_CLIENT_DEFINITIONS)
+file(GLOB LUDUVO_API_SNAPSHOTS LIST_DIRECTORIES true CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/[1-9]*")
+set(LUDUVO_DEFINITION_CATALOGS "")
+set(LUDUVO_DOCUMENTATION_CATALOGS "")
+set(LUDUVO_RESOURCE_LEVEL 0)
+foreach(snapshot IN LISTS LUDUVO_API_SNAPSHOTS)
+    get_filename_component(level "${snapshot}" NAME)
+    if(NOT IS_DIRECTORY "${snapshot}" OR NOT level MATCHES "^[1-9][0-9]*$")
+        continue()
+    endif()
+
+    file(GLOB snapshot_files CONFIGURE_DEPENDS "${snapshot}/globalTypes.luduvo.*.d.luau"
+        "${snapshot}/documentation.luduvo.json" "${snapshot}/resources.luduvo.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${snapshot_files})
+    if(EXISTS "${snapshot}/globalTypes.luduvo.server.d.luau" AND EXISTS "${snapshot}/globalTypes.luduvo.client.d.luau")
+        file(READ "${snapshot}/globalTypes.luduvo.server.d.luau" server_definitions)
+        file(READ "${snapshot}/globalTypes.luduvo.client.d.luau" client_definitions)
+        set(plugin_definition_literal "nullptr")
+        if(EXISTS "${snapshot}/globalTypes.luduvo.plugin.d.luau")
+            file(READ "${snapshot}/globalTypes.luduvo.plugin.d.luau" plugin_definitions)
+            set(plugin_definition_literal "R\"LUDUVO(${plugin_definitions})LUDUVO\"")
+        endif()
+        string(APPEND LUDUVO_DEFINITION_CATALOGS
+            "    {${level}u, R\"LUDUVO(${server_definitions})LUDUVO\", R\"LUDUVO(${client_definitions})LUDUVO\", ${plugin_definition_literal}},\n")
+    endif()
+    if(EXISTS "${snapshot}/documentation.luduvo.json")
+        file(READ "${snapshot}/documentation.luduvo.json" documentation_contents)
+        string(APPEND LUDUVO_DOCUMENTATION_CATALOGS
+            "    {${level}u, R\"LUDUVO(${documentation_contents})LUDUVO\"},\n")
+    endif()
+    if(level GREATER LUDUVO_RESOURCE_LEVEL AND EXISTS "${snapshot}/resources.luduvo.json")
+        set(LUDUVO_RESOURCE_LEVEL ${level})
+        set(LUDUVO_RESOURCE_FILE "${snapshot}/resources.luduvo.json")
+    endif()
+endforeach()
 configure_file(src/include/Platform/luduvo/in/LuduvoDefinitions.hpp.in "${LUDUVO_GENERATED_INCLUDE_DIR}/LuduvoDefinitions.hpp" @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/documentation.luduvo.json")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/documentation.luduvo.json" LUDUVO_DOCUMENTATION)
 configure_file(src/include/Platform/luduvo/in/LuduvoDocumentation.hpp.in "${LUDUVO_GENERATED_INCLUDE_DIR}/LuduvoDocumentation.hpp" @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/resources.luduvo.json")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/scripts/luduvo/api-docs/en-us/resources.luduvo.json" LUDUVO_RESOURCES)
+file(READ "${LUDUVO_RESOURCE_FILE}" LUDUVO_RESOURCES)
 configure_file(src/include/Platform/luduvo/in/LuduvoResources.hpp.in "${LUDUVO_GENERATED_INCLUDE_DIR}/LuduvoResources.hpp" @ONLY)
 target_include_directories(Luau.LanguageServer PRIVATE "${LUDUVO_GENERATED_INCLUDE_DIR}")
 add_executable(Luau.LanguageServer.CLI)
@@ -109,7 +134,9 @@ target_sources(Luau.LanguageServer PRIVATE
         src/platform/LSPPlatform.cpp
         src/platform/PlatformDefinitionLoader.cpp
         src/platform/luduvo/LuduvoPlatform.cpp
+        src/platform/luduvo/LuduvoSlang.cpp
         src/platform/luduvo/LuduvoNotifications.cpp
+        src/platform/luduvo/LuduvoApiProfile.cpp
         src/platform/luduvo/LuduvoDefinitionResolver.cpp
         src/platform/luduvo/diagnostics/LuduvoDiagnostics.cpp
         src/platform/luduvo/diagnostics/LuduvoDiagnosticAdapter.cpp
@@ -341,6 +368,7 @@ endif ()
 
 target_compile_options(Luau.LanguageServer.Test PRIVATE ${LUAU_LSP_OPTIONS})
 target_include_directories(Luau.LanguageServer.Test PRIVATE tests)
+set_property(SOURCE tests/Fixture.cpp APPEND PROPERTY COMPILE_DEFINITIONS LUAU_LSP_TESTDATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata")
 target_include_directories(Luau.LanguageServer.Test SYSTEM PRIVATE ${EXTERN_INCLUDES} extern/doctest)
 target_link_libraries(Luau.LanguageServer.Test PRIVATE Luau.Ast Luau.Analysis Luau.LanguageServer)
 

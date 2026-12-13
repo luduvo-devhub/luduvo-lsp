@@ -29,12 +29,16 @@ class SchemaTypes
     std::map<Luau::TypeId, std::shared_ptr<SchemaTypeMetadata>> structuralMetadata;
     std::map<std::string, Luau::TypeId> handles;
     Luau::TypeId valueType(const std::string& name);
+    Luau::TypeId componentNamespace(Luau::TypeId original, bool clientScript);
+    std::map<bool, Luau::TypeId> componentNamespaces;
+    std::map<std::pair<std::string, bool>, Luau::TypeId> spawnGlobals;
+    Luau::TypeId specializeSpawn(Luau::TypeId original, Luau::TypeId components, const std::string& global, bool clientScript);
     Luau::TypeId combinedTable(const std::set<std::string>& names);
     Luau::TypeId handleTable(const std::string& script);
 
 public:
     SchemaTypes(std::shared_ptr<const ProjectSchemas> project, Luau::ScopePtr environment, Luau::NotNull<Luau::BuiltinTypes> builtins);
-    void bind(const Luau::ScopePtr& scope, const std::string& script);
+    void bind(const Luau::ScopePtr& scope, const std::string& script, bool clientScript = false, bool componentsEnabled = true, bool handlesEnabled = true, bool legacyEventTables = true);
     static std::shared_ptr<const SchemaTypeMetadata> metadata(Luau::TypeId type);
     std::shared_ptr<const SchemaTypeMetadata> findMetadata(Luau::TypeId type) const;
     static std::string internalAlias(std::string_view helper);

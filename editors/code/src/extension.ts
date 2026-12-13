@@ -321,6 +321,10 @@ const registerProjectContextCommands = (languageClient: LanguageClient) => {
             languageClient,
             "luduvo.inspectProjectContext",
           );
+        if (overview.error) {
+          vscode.window.showErrorMessage(overview.error);
+          return;
+        }
         const candidates = (["client", "project", "snapshot"] as const).flatMap(
           (kind) =>
             overview.cleanup[`${kind}s`].map((candidate) => ({
@@ -380,6 +384,10 @@ const registerProjectContextCommands = (languageClient: LanguageClient) => {
             languageClient,
             "luduvo.inspectProjectContext",
           );
+        if (overview.error) {
+          vscode.window.showErrorMessage(overview.error);
+          return;
+        }
         const projects = Object.values(overview.catalog.projects).sort(
           (left, right) =>
             left.name.localeCompare(right.name) ||
@@ -607,7 +615,7 @@ const startLanguageServer = async (context: vscode.ExtensionContext) => {
     await client.stop();
   }
 
-  console.log("Starting Luau Language Server");
+  console.log("Starting Luduvo Language Server");
 
   const args = ["lsp"];
   const debugArgs = ["lsp"];
@@ -788,6 +796,24 @@ const startLanguageServer = async (context: vscode.ExtensionContext) => {
       "bin",
       os.platform() === "win32" ? "server.exe" : "server",
     ).fsPath;
+  }
+
+  if (!(await utils.exists(vscode.Uri.file(serverBinPath)))) {
+    const configureServer = "Configure Server Path";
+    vscode.window
+      .showErrorMessage(
+        `Luduvo Language Server executable not found at "${serverBinPath}". Build the Luau.LanguageServer.CLI target and set luduvo-lsp.server.path to its executable, or package the extension with the server in bin/.`,
+        configureServer,
+      )
+      .then((action) => {
+        if (action === configureServer) {
+          vscode.commands.executeCommand(
+            "workbench.action.openSettings",
+            `${EDITOR_NAMESPACE}.server.path`,
+          );
+        }
+      });
+    return;
   }
 
   const transport =

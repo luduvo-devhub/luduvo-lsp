@@ -4,6 +4,8 @@
 #include "LSP/WorkspaceFileResolver.hpp"
 #include "Platform/RobloxPlatform.hpp"
 
+#include <cctype>
+
 TEST_SUITE_BEGIN("WorkspaceTest");
 
 TEST_CASE_FIXTURE(Fixture, "managed_files_correctly_resolves_for_untitled_uris")
@@ -181,6 +183,29 @@ TEST_CASE_FIXTURE(Fixture, "deleted_files_are_erased_from_source_nodes_so_they_a
     workspace.onDidChangeWatchedFiles({event});
 
     CHECK(workspace.frontend.sourceNodes.count(moduleName) == 0);
+}
+
+TEST_CASE_FIXTURE(Fixture, "renaming_a_script_into_a_required_path_refreshes_an_open_module")
+{
+    switchToStandardPlatform();
+    const auto oldPath = std::filesystem::u8path(tempDir.write_child("old.luau", "return { value = 3 }"));
+    const auto newPath = oldPath.parent_path() / "new.luau";
+    const auto uri = newDocument("consumer.luau", "local dep = require('./new')\nlocal value: number = dep.value");
+    const auto module = workspace.fileResolver.getModuleName(uri);
+    REQUIRE_FALSE(workspace.frontend.check(module).errors.empty());
+
+    std::filesystem::rename(oldPath, newPath);
+    auto newUri = Uri::file(newPath.u8string());
+#ifdef _WIN32
+    if (newUri.path.size() >= 3 && newUri.path[2] == ':')
+        newUri.path[1] = static_cast<char>(std::toupper(static_cast<unsigned char>(newUri.path[1])));
+#endif
+    workspace.onDidChangeWatchedFiles({
+        {Uri::file(oldPath.u8string()), lsp::FileChangeType::Deleted},
+        {newUri, lsp::FileChangeType::Created},
+    });
+
+    LUAU_LSP_REQUIRE_NO_ERRORS(workspace.frontend.check(module));
 }
 
 TEST_SUITE_END();

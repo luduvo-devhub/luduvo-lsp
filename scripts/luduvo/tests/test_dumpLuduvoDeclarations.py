@@ -54,7 +54,10 @@ class DeclarationParserTests(unittest.TestCase):
         self.assertFalse(sun[0]["read_only"])
         find = next(row for row in records if row["name"] == "Find")
         self.assertIn("((id: number) -> Entity?)", find["type"])
-        self.assertEqual({"documentation": "The active sun"}, build_documentation(records)["@luduvo/server/global/World.Sun"])
+        self.assertEqual(
+            {"documentation": "The active sun", "documentation_sources": {"documentation": "declaration"}},
+            build_documentation(records)["@luduvo/server/global/World.Sun"],
+        )
 
     def test_separates_prose_from_scope_directive(self):
         records = parse_declarations(SOURCE, "server")

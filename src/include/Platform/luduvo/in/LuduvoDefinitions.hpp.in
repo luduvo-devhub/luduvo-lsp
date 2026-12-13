@@ -1,4 +1,14 @@
 #pragma once
 
-inline constexpr const char* LUDUVO_SERVER_DEFINITIONS = R"LUDUVO(@LUDUVO_SERVER_DEFINITIONS@)LUDUVO";
-inline constexpr const char* LUDUVO_CLIENT_DEFINITIONS = R"LUDUVO(@LUDUVO_CLIENT_DEFINITIONS@)LUDUVO";
+#include <cstdint>
+
+struct LuduvoDeclarationSnapshot
+{
+    uint32_t level;
+    const char* server;
+    const char* client;
+    const char* plugin;
+};
+
+inline constexpr LuduvoDeclarationSnapshot LUDUVO_DECLARATION_SNAPSHOTS[] = {
+@LUDUVO_DEFINITION_CATALOGS@};

@@ -169,12 +169,18 @@ std::optional<Luau::ModuleInfo> LSPPlatform::resolveStringRequire(
     auto fileUri = baseUri->resolvePath(requiredString);
 
     auto luauConfig = fileResolver->getConfig(context->name, limits);
+    if (!requiredString.empty() && requiredString.front() == '@')
+        addRequireAliases(luauConfig);
     if (auto aliasedPath = resolveAlias(requiredString, luauConfig, *contextPath->parent()))
     {
         fileUri = aliasedPath.value();
     }
 
-    // Handle "init.luau" files in a directory
+    return Luau::ModuleInfo{fileResolver->getModuleName(resolveRequireFileUri(fileUri))};
+}
+
+Uri resolveRequireFileUri(Uri fileUri)
+{
     if (fileUri.isDirectory())
         fileUri = fileUri.resolvePath("init");
 
@@ -190,7 +196,7 @@ std::optional<Luau::ModuleInfo> LSPPlatform::resolveStringRequire(
             fileUri.path = fileUriWithExtension.path;
     }
 
-    return Luau::ModuleInfo{fileResolver->getModuleName(fileUri)};
+    return fileUri;
 }
 
 std::optional<Luau::ModuleInfo> LSPPlatform::resolveModule(const Luau::ModuleInfo* context, Luau::AstExpr* node, const Luau::TypeCheckLimits& limits)

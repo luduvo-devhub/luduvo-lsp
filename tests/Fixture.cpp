@@ -5,6 +5,7 @@
 #include "Luau/Parser.h"
 #include "Luau/BuiltinDefinitions.h"
 #include "LuauFileUtils.hpp"
+#include "LSP/DocumentationParser.hpp"
 #include "LSP/LuauExt.hpp"
 #include "Flags.hpp"
 
@@ -72,6 +73,12 @@ Fixture::~Fixture()
 
 LuduvoFixture::LuduvoFixture(
     const std::string& name, ClientConfiguration config, std::optional<std::string> serverDefinitions, std::optional<std::string> clientDefinitions)
+    : LuduvoFixture(name, Api::Default, std::move(config), std::move(serverDefinitions), std::move(clientDefinitions))
+{
+}
+
+LuduvoFixture::LuduvoFixture(const std::string& name, Api api, ClientConfiguration config, std::optional<std::string> serverDefinitions,
+    std::optional<std::string> clientDefinitions)
     : solverFlag(FFlag::LuauSolverV2, true)
     , tempDir(name)
     , config(std::move(config))
@@ -80,6 +87,19 @@ LuduvoFixture::LuduvoFixture(
     this->config.platform.type = LSPPlatformConfig::Luduvo;
     if (this->config.platform.luduvo.dataDirectory.empty())
         this->config.platform.luduvo.dataDirectory = tempDir.path();
+    if (api == Api::Legacy54)
+    {
+        this->config.platform.luduvo.definitions.scriptApiLevel = 54;
+        tempDir.write_child("content/current", "fixture\n");
+        const std::string fixturePath = LUAU_LSP_TESTDATA_DIR "/luduvo-api54/";
+        for (const std::string file : {"luduvo.d.luau", "luduvo.client.d.luau"})
+        {
+            const auto content = Luau::FileUtils::readFile(fixturePath + file);
+            REQUIRE_MESSAGE(content, "Missing legacy declarations: ", fixturePath + file);
+            tempDir.write_child("content/versions/fixture/defs-legacy/" + file, *content);
+        }
+        parseDocumentation({fixturePath + "deprecation.json"}, client.documentation, &client);
+    }
     if (serverDefinitions)
         this->config.platform.luduvo.definitions.serverOverride = tempDir.write_child("server.d.luau", *serverDefinitions);
     if (clientDefinitions)

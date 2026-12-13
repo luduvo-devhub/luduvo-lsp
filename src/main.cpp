@@ -168,6 +168,19 @@ int startLanguageServer(const argparse::ArgumentParser& program)
         }
     }
 
+    client.launchScriptApiLevel = program.present<uint32_t>("--script-api-level");
+    for (const auto& feature : program.get<std::vector<std::string>>("--feature"))
+    {
+        const auto equals = feature.find('=');
+        const auto value = equals == std::string::npos ? std::string{} : feature.substr(equals + 1);
+        if (equals == 0 || (value != "true" && value != "false"))
+        {
+            std::cerr << "Expected --feature NAME=true|false, got '" << feature << "'\n";
+            return 1;
+        }
+        client.launchFeatures.insert_or_assign(feature.substr(0, equals), value == "true");
+    }
+    client.applyLaunchOverrides(client.globalConfig);
     logging::logger().configure(client.globalConfig.reporting);
     if (auto level = program.present<std::string>("--log-level"))
     {
@@ -305,6 +318,10 @@ int main(int argc, char** argv)
         .metavar("PATH");
     lsp_command.add_argument("--base-luaurc").help("path to a .luaurc file which acts as the base default configuration").metavar("PATH");
     lsp_command.add_argument("--settings").help("path to LSP settings to use as default").metavar("PATH");
+    lsp_command.add_argument("--script-api-level").help("override the Luduvo script API level for this session (0 selects automatically)")
+        .scan<'u', uint32_t>().metavar("LEVEL");
+    lsp_command.add_argument("--feature").help("override a platform feature for this session").append()
+        .default_value<std::vector<std::string>>({}).metavar("NAME=true|false");
     lsp_command.add_argument("--delay-startup")
         .help("debug flag to halt startup to allow connection of a debugger")
         .default_value(false)

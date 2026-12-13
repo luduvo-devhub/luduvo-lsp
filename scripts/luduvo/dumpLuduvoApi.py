@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 import urllib.parse
@@ -13,16 +14,28 @@ from pathlib import Path
 from dumpLuduvoTypes import (
     CONTENT_BASE_URL,
     CONTENT_MANIFEST_URL,
-    OUTPUTS,
+    API_DOCS,
+    DEFINITION_FILENAMES,
     DefinitionsError,
     default_data_directory,
     installed_definitions,
     remote_definitions,
+    snapshot_api_level,
     write_text,
 )
-from dumpLuduvoResources import OUTPUT as RESOURCES_OUTPUT, ResourceCatalogError, generate_from_content_root, generate_from_manifest, write_catalog
+from dumpLuduvoResources import (
+    ResourceCatalogError,
+    generate_from_content_root,
+    generate_from_manifest,
+    load_editor_binary,
+    remote_editor_binary,
+    write_catalog,
+)
 from dumpLuduvoDeclarationDocs import merge_surfaces, parse_declarations
-from dumpLuduvoDocs import WebsiteIndexError, build_documentation, enrich_from_mcp, enrich_from_website, object_resources
+from dumpLuduvoDocs import (
+    WebsiteIndexError, build_documentation, enrich_from_mcp, enrich_from_studio_docs, enrich_from_website, object_resources, set_documentation_field,
+)
+from extractLuduvoStudioDocs import extract_studio_docs
 
 REFERENCE_URL = "https://docs.luduvo.com/reference/"
 ROOT = Path(__file__).resolve().parent
@@ -52,6 +65,26 @@ def load_source(source: str | None, reference_url: str) -> tuple[str, str]:
     return str(path), path.read_text(encoding="utf-8")
 
 
+def documentation_snapshot(value: str) -> tuple[int, str]:
+    level, separator, source = value.partition("=")
+    if not separator or not source or not re.fullmatch(r"[1-9][0-9]{0,9}", level) or int(level) > 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError("expected LEVEL=FILE_OR_URL")
+    return int(level), source
+
+
+def load_pinned_documentation(source: str) -> dict:
+    name, contents = load_source(source, REFERENCE_URL)
+    try:
+        catalog = json.loads(contents)
+    except json.JSONDecodeError as error:
+        raise CatalogError(f"invalid hover catalog at {name}: {error}") from error
+    if not isinstance(catalog, dict) or not catalog or not all(
+        symbol.startswith("@luduvo/") and isinstance(entry, dict) for symbol, entry in catalog.items()
+    ):
+        raise CatalogError(f"expected a Luduvo hover catalog at {name}")
+    return catalog
+
+
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
@@ -72,16 +105,20 @@ def load_definition_sources(
         )
 
     result = {}
-    for surface in ("server", "client"):
+    for surface in ("server", "client", "plugin"):
         explicit_path = getattr(arguments, f"{surface}_definitions")
         if explicit_path:
             path = explicit_path.expanduser().resolve()
             result[surface] = (str(path), path.read_text(encoding="utf-8"), None)
         else:
-            path, source, version = installed_definitions(
-                arguments.content_root, surface
+            if surface == "plugin" and arguments.server_definitions and arguments.client_definitions:
+                continue
+            definition = installed_definitions(
+                arguments.content_root, surface, optional=surface == "plugin"
             )
-            result[surface] = (str(path), source, version)
+            if definition is not None:
+                path, source, version = definition
+                result[surface] = (str(path), source, version)
     return result
 
 
@@ -95,7 +132,7 @@ def load_local_api(sources: dict[str, tuple[str, str, str | None]]) -> list[dict
             raise CatalogError(
                 f"{surface} declarations at {sources[surface][0]} contained no API records"
             )
-    return merge_surfaces(parsed["server"], parsed["client"])
+    return merge_surfaces(*parsed.values())
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -115,7 +152,7 @@ def parse_arguments() -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=ROOT,
-        help="directory for luduvo-api.json",
+        help="directory in which to write api-docs/<level>/",
     )
     parser.add_argument(
         "--data-directory",
@@ -141,39 +178,59 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--server-definitions", type=Path)
     parser.add_argument("--client-definitions", type=Path)
+    parser.add_argument("--plugin-definitions", type=Path)
     parser.add_argument(
         "--no-docs",
         action="store_true",
         help="skip website documentation and keep declaration comments",
     )
-    parser.add_argument(
+    studio_docs = parser.add_mutually_exclusive_group()
+    studio_docs.add_argument(
         "--mcp-docs",
         type=Path,
         help="ZIP containing Studio's embedded apidocs/ reference files",
+    )
+    studio_docs.add_argument(
+        "--studio-docs",
+        action="store_true",
+        help="extract documentation directly from the Windows Luduvo editor",
+    )
+    parser.add_argument(
+        "--editor-binary",
+        type=Path,
+        help="Windows LuduvoEditor.exe to use with --studio-docs",
+    )
+    parser.add_argument(
+        "--pinned-docs",
+        type=documentation_snapshot,
+        action="append",
+        metavar="LEVEL=FILE_OR_URL",
+        help="import archived hover documentation for another script API level (repeatable)",
     )
     parser.add_argument(
         "--generate",
         action="store_true",
         help="run the Luduvo type and documentation generators after updating the snapshots",
     )
-    return parser.parse_args()
+    arguments = parser.parse_args()
+    if arguments.pinned_docs and not arguments.generate:
+        parser.error("--pinned-docs requires --generate")
+    if arguments.editor_binary and not arguments.studio_docs:
+        parser.error("--editor-binary requires --studio-docs")
+    return arguments
 
 
 def main() -> int:
     arguments = parse_arguments()
     try:
         output_dir = arguments.output_dir.expanduser().resolve()
-        if arguments.generate and output_dir != ROOT.resolve():
-            raise CatalogError(
-                "--generate can only be used with the default --output-dir"
-            )
-
         if arguments.content_manifest_url and any(
             (
                 arguments.content_root,
                 arguments.data_directory,
                 arguments.server_definitions,
                 arguments.client_definitions,
+                arguments.plugin_definitions,
             )
         ):
             raise CatalogError(
@@ -193,34 +250,61 @@ def main() -> int:
             arguments.content_root = data_directory / "content"
 
         definition_sources = load_definition_sources(arguments)
+        level = snapshot_api_level(definition_sources)
         api = load_local_api(definition_sources)
-        overrides_path = ROOT / "api-docs" / "en-us" / "luduvo-api-overrides.json"
+        overrides_path = API_DOCS / "inputs" / "luduvo-api-overrides.json"
         overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
         by_override = {(row.get("owner"), row["name"]): row["doc"].strip() for row in overrides}
         for record in api:
             key = (record["owner"], record["name"])
             if key in by_override and not record["documentation"]:
-                record["documentation"] = by_override[key]
+                set_documentation_field(record, "documentation", by_override[key], "override")
         source_name = None
         if not arguments.no_docs:
             source_name, source = load_source(arguments.source, arguments.reference_url)
             enrich_from_website(api, source, arguments.reference_url)
+        editor = None
         if arguments.mcp_docs:
             matches = enrich_from_mcp(api, arguments.mcp_docs)
-            print(f"Matched {matches} declarations to Studio MCP documentation")
-        write_json(output_dir / "api-docs" / "en-us" / "luduvo-api.json", api)
+            print(f"Matched {matches} declarations to Studio documentation")
+        elif arguments.studio_docs:
+            if arguments.content_manifest_url and not arguments.editor_binary:
+                editor = remote_editor_binary()
+            else:
+                editor = load_editor_binary(arguments.editor_binary)
+            docs = extract_studio_docs(editor)
+            matches = enrich_from_studio_docs(api, docs)
+            if not matches:
+                raise CatalogError("Studio's embedded reference did not match any API declarations")
+            print(f"Matched {matches} declarations to Studio documentation from {len(docs)} embedded files")
+        archive = output_dir / "api-docs"
+        docs_directory = archive / str(level)
+        if arguments.generate:
+            pinned_sources = dict(arguments.pinned_docs or [])
+            if level in pinned_sources:
+                raise CatalogError(f"script API level {level} is both generated and pinned")
+            pinned_docs = {level: load_pinned_documentation(source) for level, source in pinned_sources.items()}
+        write_json(docs_directory / "luduvo-api.json", api)
         if arguments.generate:
             objects = object_resources(source, arguments.reference_url, fetch_text) if source_name else None
             for surface, (_, declaration_source, _) in definition_sources.items():
-                write_text(OUTPUTS[surface], declaration_source)
+                write_text(docs_directory / DEFINITION_FILENAMES[surface], declaration_source)
+            resource_output = docs_directory / "resources.luduvo.json"
+            declaration_sources = tuple(definition_sources[side][1] for side in ("server", "client"))
             if arguments.content_manifest_url:
-                resources = generate_from_manifest(arguments.content_manifest_url)
+                resources = generate_from_manifest(
+                    arguments.content_manifest_url, resource_output, editor=editor, declaration_sources=declaration_sources
+                )
             else:
-                resources = generate_from_content_root(arguments.content_root)
+                resources = generate_from_content_root(
+                    arguments.content_root, resource_output, arguments.editor_binary, editor=editor, declaration_sources=declaration_sources
+                )
             if objects:
                 resources["resources"]["object"] = objects
-                write_catalog(RESOURCES_OUTPUT, resources)
-            write_json(output_dir / "api-docs" / "en-us" / "documentation.luduvo.json", build_documentation(api))
+                write_catalog(resource_output, resources)
+            write_json(docs_directory / "documentation.luduvo.json", build_documentation(api))
+            for level, catalog in pinned_docs.items():
+                write_json(archive / str(level) / "documentation.luduvo.json", catalog)
     except (CatalogError, DefinitionsError, ResourceCatalogError, WebsiteIndexError, OSError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

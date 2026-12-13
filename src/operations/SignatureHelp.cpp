@@ -52,9 +52,8 @@ static bool checkOverloadMatch(Luau::TypePackId subTp, Luau::TypePackId superTp,
 std::optional<lsp::SignatureHelp> WorkspaceFolder::signatureHelp(
     const lsp::SignatureHelpParams& params, const LSPCancellationToken& cancellationToken)
 {
-    auto config = client->getConfiguration(rootUri);
-
-    if (!config.signatureHelp.enabled)
+    const auto config = client->getConfiguration(rootUri);
+    if (!config.signatureHelp.enabled || !config.platform.featureEnabled("signatureHelp"))
         return std::nullopt;
 
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
@@ -139,15 +138,16 @@ std::optional<lsp::SignatureHelp> WorkspaceFolder::signatureHelp(
         }
 
         if (std::optional<std::string> docs;
-            baseDocumentationSymbol && (docs = printDocumentation(client->documentation, *baseDocumentationSymbol)) && docs)
+            baseDocumentationSymbol && (docs = printDocumentationForSymbol(*baseDocumentationSymbol)) && docs)
             documentation.value = *docs;
         else if (ftv->definition && ftv->definition->definitionModuleName)
             documentation.value =
                 printMoonwaveDocumentation(getComments(ftv->definition->definitionModuleName.value(), ftv->definition->definitionLocation));
 
-        if (auto platformDocumentation = platform->handleSignatureHelpDocumentation(
-                PlatformSignatureHelpDocumentationContext{moduleName, ty, baseDocumentationSymbol, documentation.value}))
-            documentation = std::move(*platformDocumentation);
+        if (config.platform.featureEnabled("signatureHelp.platform"))
+            if (auto platformDocumentation = platform->handleSignatureHelpDocumentation(
+                    PlatformSignatureHelpDocumentationContext{moduleName, ty, baseDocumentationSymbol, documentation.value}))
+                documentation = std::move(*platformDocumentation);
 
         // Create each parameter label
         std::vector<lsp::ParameterInformation> parameters{};
@@ -174,7 +174,7 @@ std::optional<lsp::SignatureHelp> WorkspaceFolder::signatureHelp(
             // TODO: parse moonwave docs for param documentation?
             std::optional<lsp::MarkupContent> parameterDocumentation;
             if (baseDocumentationSymbol)
-                if (auto docs = printDocumentation(client->documentation, *baseDocumentationSymbol + "/param/" + std::to_string(idx)))
+                if (auto docs = printDocumentationForSymbol(*baseDocumentationSymbol + "/param/" + std::to_string(idx)))
                     if (!docs->empty())
                         parameterDocumentation = lsp::MarkupContent{lsp::MarkupKind::Markdown, *docs};
 
@@ -209,7 +209,7 @@ std::optional<lsp::SignatureHelp> WorkspaceFolder::signatureHelp(
                 // TODO: parse moonwave docs for param documentation?
                 std::optional<lsp::MarkupContent> parameterDocumentation;
                 if (baseDocumentationSymbol)
-                    if (auto docs = printDocumentation(client->documentation, *baseDocumentationSymbol + "/param/" + std::to_string(idx)))
+                    if (auto docs = printDocumentationForSymbol(*baseDocumentationSymbol + "/param/" + std::to_string(idx)))
                         if (!docs->empty())
                             parameterDocumentation = lsp::MarkupContent{lsp::MarkupKind::Markdown, *docs};
 
@@ -270,8 +270,9 @@ std::optional<lsp::SignatureHelp> WorkspaceFolder::signatureHelp(
     logging::write(logging::Level::Debug, "requests.signatureHelp", "Resolved " + std::to_string(signatures.size()) +
         " signatures; active signature " + std::to_string(activeSignature.value_or(0)) + "; active parameter " + std::to_string(activeParameter));
     lsp::SignatureHelp help = lsp::SignatureHelp{signatures, activeSignature.value_or(0), activeParameter};
-    platform->handleSignatureHelp(
-        PlatformSignatureHelpContext{moduleName, *textDocument, *sourceModule, position, followedId, documentationSymbol, help});
+    if (config.platform.featureEnabled("signatureHelp.platform"))
+        platform->handleSignatureHelp(
+            PlatformSignatureHelpContext{moduleName, *textDocument, *sourceModule, position, followedId, documentationSymbol, help});
 
     return help;
 }

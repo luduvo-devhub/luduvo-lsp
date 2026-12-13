@@ -21,20 +21,54 @@ ROOT = Path(__file__).resolve().parent
 CONTENT_MANIFEST_URL = "https://api.luduvo.com/content/manifest"
 CONTENT_BASE_URL = "https://assets.luduvo.com/content/"
 USER_AGENT = "luduvo-lsp definitions dumper"
-OUTPUTS = {
-    "server": ROOT / "api-docs" / "en-us" / "globalTypes.luduvo.server.d.luau",
-    "client": ROOT / "api-docs" / "en-us" / "globalTypes.luduvo.client.d.luau",
-}
+API_DOCS = ROOT / "api-docs"
 SURFACE_FILES = {
     "server": "defs/luduvo.d.luau",
     "client": "defs/luduvo.client.d.luau",
+    "plugin": "defs/luduvo.plugin.d.luau",
 }
+DEFINITION_FILENAMES = {surface: f"globalTypes.luduvo.{surface}.d.luau" for surface in SURFACE_FILES}
 VERSION_NAME = re.compile(r"[A-Za-z0-9._-]+\Z")
 CONTENT_HASH = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 
 class DefinitionsError(RuntimeError):
     """Raised when an installed declaration snapshot cannot be read."""
+
+
+def latest_snapshot(*required_files: str) -> Path:
+    levels = (
+        (int(path.name), path)
+        for path in API_DOCS.iterdir()
+        if re.fullmatch(r"[1-9][0-9]*", path.name) and all((path / name).is_file() for name in required_files)
+    )
+    latest = max(levels, default=None)
+    if latest is None:
+        raise DefinitionsError(f"no snapshot contains {', '.join(required_files)} in {API_DOCS}")
+    return latest[1]
+
+
+def declaration_api_level(text: str) -> int | None:
+    header = text.partition("\n")[0]
+    if header.startswith("-- Luduvo script API definitions ("):
+        return 54
+    match = re.match(r"-- Luduvo level ([1-9][0-9]{0,9}) script API definitions \(", header)
+    if match and int(match[1]) <= 0xFFFFFFFF:
+        return int(match[1])
+    return None
+
+
+def snapshot_api_level(sources: dict[str, tuple[str | Path, str, str | None]]) -> int:
+    levels = set()
+    for surface, (label, text, _) in sources.items():
+        level = declaration_api_level(text)
+        if level is None and surface != "plugin":
+            raise DefinitionsError(f"could not identify the script API level of {surface} declarations at {label}")
+        if level is not None:
+            levels.add(level)
+    if len(levels) != 1:
+        raise DefinitionsError("the declarations must identify the same script API level")
+    return levels.pop()
 
 
 def default_data_directory() -> Path:
@@ -70,12 +104,16 @@ def current_version(content_root: Path) -> str:
     return version
 
 
-def installed_definitions(content_root: Path, surface: str) -> tuple[Path, str, str]:
+def installed_definitions(
+    content_root: Path, surface: str, *, optional: bool = False
+) -> tuple[Path, str, str] | None:
     version = current_version(content_root)
     path = content_root / "versions" / version / SURFACE_FILES[surface]
     try:
         return path, path.read_text(encoding="utf-8"), version
     except OSError as error:
+        if optional and isinstance(error, FileNotFoundError):
+            return None
         raise DefinitionsError(
             f"could not read the {surface} declarations at {path}: {error}"
         ) from error
@@ -101,9 +139,10 @@ def fetch_bytes(url: str) -> bytes:
 
 
 def remote_definitions(
-    manifest_url: str, content_base_url: str = CONTENT_BASE_URL
+    manifest_url: str, content_base_url: str = CONTENT_BASE_URL,
+    surfaces: tuple[str, ...] | None = None,
 ) -> dict[str, tuple[str, str, str]]:
-    """Download both declaration surfaces named by Luduvo's content manifest."""
+    """Download declaration surfaces named by Luduvo's content manifest."""
     try:
         manifest = json.loads(fetch_bytes(manifest_url))
         version = str(manifest["version"])
@@ -125,8 +164,11 @@ def remote_definitions(
 
     result = {}
     base_url = content_base_url.rstrip("/") + "/"
-    for surface, logical_name in SURFACE_FILES.items():
+    for surface in SURFACE_FILES if surfaces is None else surfaces:
+        logical_name = SURFACE_FILES[surface]
         matches = by_name.get(logical_name, [])
+        if not matches and surface == "plugin" and surfaces is None:
+            continue
         if len(matches) != 1:
             raise DefinitionsError(
                 f"content manifest must contain exactly one {logical_name}; "
@@ -165,7 +207,7 @@ def parse_arguments() -> argparse.Namespace:
     source.add_argument(
         "--definitions",
         type=Path,
-        help="copy one declaration file; requires --surface server or client",
+        help="copy one declaration file; requires --surface server, client, or plugin",
     )
     source.add_argument(
         "--content-root",
@@ -188,14 +230,14 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--surface",
-        choices=("both", *SURFACE_FILES),
-        default="both",
-        help="declaration surface to copy (default: both)",
+        action="append",
+        choices=tuple(SURFACE_FILES),
+        help="declaration surface to copy; repeat to select several (default: all available surfaces)",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        help="destination for a single surface; invalid with --surface both",
+        help="destination when exactly one surface is selected",
     )
     return parser.parse_args()
 
@@ -203,20 +245,17 @@ def parse_arguments() -> argparse.Namespace:
 def main() -> int:
     arguments = parse_arguments()
     try:
-        if arguments.surface == "both" and arguments.definitions:
-            raise DefinitionsError("--definitions requires --surface server or client")
-        if arguments.surface == "both" and arguments.output:
-            raise DefinitionsError("--output requires --surface server or client")
-
-        surfaces = (
-            tuple(SURFACE_FILES)
-            if arguments.surface == "both"
-            else (arguments.surface,)
-        )
+        requested_surfaces = tuple(dict.fromkeys(arguments.surface)) if arguments.surface else None
+        surfaces = requested_surfaces or tuple(SURFACE_FILES)
+        if len(surfaces) > 1 and (arguments.definitions or arguments.output):
+            raise DefinitionsError("--definitions and --output require a single surface")
         remote = None
         if arguments.content_manifest_url:
+            remote_surfaces = requested_surfaces
+            if remote_surfaces == ("plugin",) and not arguments.output:
+                remote_surfaces = ("server", "plugin")
             remote = remote_definitions(
-                arguments.content_manifest_url, arguments.content_base_url
+                arguments.content_manifest_url, arguments.content_base_url, remote_surfaces
             )
             content_root = None
         elif arguments.content_root:
@@ -226,21 +265,38 @@ def main() -> int:
         else:
             content_root = default_data_directory().expanduser().resolve() / "content"
 
-        messages = []
+        declarations = {}
         for surface in surfaces:
             if arguments.definitions:
                 source, text, version = explicit_definitions(arguments.definitions)
             elif remote is not None:
-                source, text, version = remote[surface]
+                definition = remote.get(surface)
+                if definition is None:
+                    continue
+                source, text, version = definition
             else:
                 assert content_root is not None
-                source, text, version = installed_definitions(content_root, surface)
+                definition = installed_definitions(
+                    content_root, surface, optional=requested_surfaces is None and surface == "plugin"
+                )
+                if definition is None:
+                    continue
+                source, text, version = definition
 
-            output = (
-                arguments.output.expanduser().resolve()
-                if arguments.output
-                else OUTPUTS[surface]
-            )
+            declarations[surface] = (source, text, version)
+
+        if not arguments.output:
+            level_sources = declarations
+            if tuple(declarations) == ("plugin",) and declaration_api_level(declarations["plugin"][1]) is None:
+                if arguments.definitions:
+                    raise DefinitionsError("use --output to copy a plugin declaration file without a script API header")
+                server = remote["server"] if remote is not None else installed_definitions(content_root, "server")
+                level_sources = {"server": server, **declarations}
+            snapshot = API_DOCS / str(snapshot_api_level(level_sources))
+
+        messages = []
+        for surface, (source, text, version) in declarations.items():
+            output = arguments.output.expanduser().resolve() if arguments.output else snapshot / DEFINITION_FILENAMES[surface]
             write_text(output, text)
             version_text = f" from content version {version}" if version else ""
             messages.append(

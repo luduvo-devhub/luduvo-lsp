@@ -10,6 +10,7 @@ src/**
 .gitignore
 .yarnrc
 esbuild.mjs
+stage-server.mjs
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/.eslintrc.json

@@ -548,7 +548,7 @@ static int mutateCommand(const argparse::ArgumentParser& program, bool forget)
 static void addStateDirectoryArgument(argparse::ArgumentParser& parser)
 {
     parser.add_argument("--log-level").help("operational log level: Off, Error, Warning, Info, Debug, Verbose");
-    parser.add_argument("--settings").help("path to LSP-style settings used for Luduvo directories").metavar("PATH");
+    parser.add_argument("--settings").help("path to LSP-style settings for directories, logging, and feature flags").metavar("PATH");
     parser.add_argument("--state-directory").help("context database directory").metavar("DIRECTORY");
 }
 
@@ -689,14 +689,23 @@ int ContextCli::execute() const
     } restore{previousLogs};
     try
     {
-        logging::Configuration logs;
+        ClientConfiguration settings;
         if (auto path = selected->present<std::string>("--settings"))
         {
             const auto source = Luau::FileUtils::readFile(*path);
             if (!source)
                 return printError("could not read LSP settings at " + *path);
-            logs = dottedToClientConfiguration(*source).reporting;
+            settings = dottedToClientConfiguration(*source);
         }
+        std::string feature = "commands.context." + commandName;
+        if (commandName == "inspect" || commandName == "update" || commandName == "clean" || commandName == "forget")
+        {
+            const std::string kind = selected->get<std::string>("kind");
+            feature += "." + (kind.empty() ? "overview" : kind);
+        }
+        if (!settings.platform.featureEnabled(feature))
+            return printError("This Luduvo context command is disabled by " + feature);
+        auto logs = std::move(settings.reporting);
         if (auto level = selected->present<std::string>("--log-level"))
         {
             logs.level = logging::parseLevel(*level);
@@ -709,21 +718,21 @@ int ContextCli::execute() const
         return printError(error.what());
     }
     logging::write(logging::Level::Debug, "helper.lifecycle", "Executing context " + commandName);
-    if (contextParser.is_subcommand_used("run"))
+    if (commandName == "run")
         return runCommand(runParser);
-    if (contextParser.is_subcommand_used("status"))
+    if (commandName == "status")
         return statusCommand(statusParser);
-    if (contextParser.is_subcommand_used("stop"))
+    if (commandName == "stop")
         return stopCommand(stopParser);
-    if (contextParser.is_subcommand_used("parse"))
+    if (commandName == "parse")
         return parseCommand(parseParser);
-    if (contextParser.is_subcommand_used("inspect"))
+    if (commandName == "inspect")
         return inspectCommand(inspectParser);
-    if (contextParser.is_subcommand_used("update"))
+    if (commandName == "update")
         return updateCommand(updateParser);
-    if (contextParser.is_subcommand_used("clean"))
+    if (commandName == "clean")
         return mutateCommand(cleanParser, false);
-    if (contextParser.is_subcommand_used("forget"))
+    if (commandName == "forget")
         return mutateCommand(forgetParser, true);
     return printError("context requires a command");
 }

@@ -1,6 +1,8 @@
 #include "Platform/luduvo/context/LuduvoStudioContext.hpp"
 
 #include "LSP/AtomicFile.hpp"
+#include "Platform/luduvo/LuduvoDefinitionResolver.hpp"
+#include "Luau/Parser.h"
 
 #include <algorithm>
 #include <chrono>
@@ -382,7 +384,123 @@ private:
 #endif
 }
 
-std::optional<StudioHandles> captureStudioHandles(const ContextProject& project, const ProcessIdentity& studio)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
+namespace
+{
+std::set<std::string> worldApiMembers(const ContextProject& project, LuduvoDefinitionKind side, uint32_t apiLevel)
+{
+    std::set<std::string> result;
+    for (const auto& candidate : resolveLuduvoDefinitionCandidates(side, {}, {}, apiLevel, project.directory))
+    {
+        if (!candidate.source)
+            continue;
+        Luau::Allocator allocator;
+        Luau::AstNameTable names(allocator);
+        Luau::ParseOptions options;
+        options.allowDeclarationSyntax = true;
+        const auto parsed = Luau::Parser::parse(candidate.source->data(), candidate.source->size(), names, allocator, options);
+        if (!parsed.root || !parsed.errors.empty())
+            continue;
+        const auto addTable = [&](const auto& self, const Luau::AstType* type) -> void
+        {
+            if (const auto table = type->as<Luau::AstTypeTable>())
+                for (const auto& property : table->props)
+                    result.insert(property.name.value);
+            else if (const auto intersection = type->as<Luau::AstTypeIntersection>())
+                for (const auto part : intersection->types)
+                    self(self, part);
+        };
+        for (const auto statement : parsed.root->body)
+        {
+            if (const auto global = statement->as<Luau::AstStatDeclareGlobal>(); global && global->name == "World")
+                addTable(addTable, global->type);
+            if (const auto external = statement->as<Luau::AstStatDeclareExternType>(); external && external->name == "WorldType")
+                for (const auto& property : external->props)
+                    result.insert(property.name.value);
+        }
+    }
+    return result;
+}
+
+nlohmann::json studioProbe(StudioConnection& connection, const std::string& uri, std::string expression, const char* method, size_t cursor)
+{
+    const nlohmann::json document{{"uri", uri}};
+    if (!connection.sendMessage("textDocument/didOpen",
+            {{"textDocument", {{"uri", uri}, {"version", 1}, {"languageId", "luau"}, {"text", std::move(expression)}}}}))
+        return nullptr;
+    auto result = connection.request(method, {{"textDocument", document}, {"position", {{"line", 0}, {"character", cursor}}}});
+    connection.sendMessage("textDocument/didClose", {{"textDocument", document}});
+    return result.value_or(nullptr);
+}
+
+std::optional<std::set<std::string>> completedMembers(const nlohmann::json& result)
+{
+    if (!result.is_object() || !result.contains("isIncomplete") || result["isIncomplete"] != false ||
+        !result.contains("items") || !result["items"].is_array())
+        return std::nullopt;
+    std::set<std::string> names;
+    for (const auto& item : result["items"])
+        if (item.is_object() && item.contains("label") && item["label"].is_string())
+            names.insert(item["label"].get<std::string>());
+    return names;
+}
+
+bool probeIdentifier(std::string_view name)
+{
+    const auto letter = [](char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; };
+    return !name.empty() && letter(name.front()) && std::all_of(name.begin(), name.end(),
+        [&](char ch) { return letter(ch) || (ch >= '0' && ch <= '9'); });
+}
+
+void captureStudioChildren(StudioConnection& connection, const ContextProject& project, const std::string& uri,
+    LuduvoDefinitionKind side, uint32_t apiLevel, WorldDumpSnapshot& snapshot)
+{
+    const auto members = [&](const std::string& prefix)
+    {
+        return completedMembers(studioProbe(connection, uri, prefix + "__lsp_probe\n", "textDocument/completion", prefix.size()));
+    };
+    const auto worldApi = worldApiMembers(project, side, apiLevel);
+    if (!worldApi.count("Find") || !worldApi.count("Children"))
+        return;
+    const auto entityApi = members("local generic: Entity = nil :: any; local probe = generic.");
+    if (!entityApi || !entityApi->count("Name") || !entityApi->count("Parent"))
+        return;
+
+    // Completion does not mark which properties are children. Exclude API
+    // collisions and require a matching scene type via a separate hover.
+    std::vector<std::pair<std::string, std::string>> pending{{"", "World"}};
+    size_t remainingHovers = 96;
+    for (size_t i = 0; i < pending.size() && i < 32 && remainingHovers; ++i)
+    {
+        const auto [path, expression] = pending[i];
+        const auto candidates = members("local probe = " + expression + ".");
+        if (!candidates)
+            break;
+        const auto& api = path.empty() ? worldApi : *entityApi;
+        for (const auto& name : *candidates)
+        {
+            if (!remainingHovers)
+                break;
+            if (api.count(name) || !probeIdentifier(name))
+                continue;
+            --remainingHovers;
+            const auto lookup = "local probe = " + expression + "." + name;
+            const auto hover = studioProbe(connection, uri, lookup + "\n", "textDocument/hover", lookup.size() - (name.size() + 1) / 2);
+            const auto contents = hover.is_object() ? hover.find("contents") : hover.end();
+            if (contents == hover.end() || !contents->is_object() ||
+                !contents->contains("value") || (*contents)["value"] != "```luau\n" + name + "\n```")
+                continue;
+            snapshot.liveChildren[path].push_back(name);
+            if (pending.size() < 32)
+                pending.emplace_back(path.empty() ? name : path + "/" + name, expression + "." + name);
+        }
+    }
+}
+}
+#endif
+
+std::optional<WorldDumpSnapshot> captureStudioContext(
+    const ContextProject& project, const ProcessIdentity& studio, uint32_t apiLevel, CaptureFeatures features)
 {
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
     const auto port = studioLanguageServerPort();
@@ -392,7 +510,9 @@ std::optional<StudioHandles> captureStudioHandles(const ContextProject& project,
     const auto init = connection.request("initialize", {{"rootUri", Uri::file(project.directory).toString()}, {"capabilities", nlohmann::json::object()}});
     if (!init || !init->is_object() || !connection.sendMessage("initialized", nlohmann::json::object()))
         return std::nullopt;
-    StudioHandles handles;
+    WorldDumpSnapshot snapshot;
+    std::string hierarchyUri;
+    auto hierarchySide = LuduvoDefinitionKind::Server;
     for (const auto& script : project.scripts)
     {
         const auto relative = std::filesystem::u8path(script).lexically_relative(std::filesystem::u8path(project.directory));
@@ -420,28 +540,33 @@ std::optional<StudioHandles> captureStudioHandles(const ContextProject& project,
 #else
         auto uri = Uri::file(script).toString();
 #endif
-        const nlohmann::json document{{"uri", uri}};
-        if (!connection.sendMessage("textDocument/didOpen",
-                {{"textDocument", {{"uri", uri}, {"version", 1}, {"languageId", "luau"}, {"text", "local probe = handles.__lsp_probe\n"}}}}))
+        if (hierarchyUri.empty())
+        {
+            hierarchyUri = uri;
+            const auto filename = relative.filename().generic_u8string();
+            if (filename.find(".client.lua") != std::string::npos)
+                hierarchySide = LuduvoDefinitionKind::Client;
+        }
+        if (!features.studioHandles)
             break;
-        const auto result = connection.request("textDocument/completion", {{"textDocument", document}, {"position", {{"line", 0}, {"character", 22}}}});
-        connection.sendMessage("textDocument/didClose", {{"textDocument", document}});
-        if (!result || !result->is_object() || result->find("isIncomplete") == result->end() || (*result)["isIncomplete"] != false ||
-            !result->contains("items") || !(*result)["items"].is_array())
+        const auto names = completedMembers(studioProbe(
+            connection, uri, "local probe = handles.__lsp_probe\n", "textDocument/completion", 22));
+        if (!names)
             break;
-        auto& names = handles[normalizeContextPath(script)];
-        for (const auto& item : (*result)["items"])
-            if (item.is_object() && item.contains("label") && item["label"].is_string())
-                names.push_back(item["label"].get<std::string>());
-        std::sort(names.begin(), names.end());
-        names.erase(std::unique(names.begin(), names.end()), names.end());
+        // Studio gives the same empty list for unknown script URIs and owners without slots.
+        if (!names->empty())
+            snapshot.scriptHandles.emplace(normalizeContextPath(script), std::vector<std::string>(names->begin(), names->end()));
     }
-    if (handles.empty() || !isProcessAlive(studio) || !ownsStudioPort(studio.processId, port))
+    if (features.studioHierarchy && !hierarchyUri.empty() && luduvoApiProfileFor(apiLevel).supports(LuduvoApiFeature::Modern))
+        captureStudioChildren(connection, project, hierarchyUri, hierarchySide, apiLevel, snapshot);
+    if ((snapshot.scriptHandles.empty() && snapshot.liveChildren.empty()) || !isProcessAlive(studio) || !ownsStudioPort(studio.processId, port))
         return std::nullopt;
-    return handles;
+    return snapshot;
 #else
     (void)project;
     (void)studio;
+    (void)apiLevel;
+    (void)features;
     return std::nullopt;
 #endif
 }
@@ -468,14 +593,12 @@ std::optional<StudioCapture> loadStudioCapture(const ContextStore& store, const 
     }
 }
 
-void publishStudioHandles(const ContextStore& store, const ContextProject& project, const ProcessIdentity& studio, const StudioHandles& handles)
+void publishStudioContext(const ContextStore& store, const ContextProject& project, const ProcessIdentity& studio, WorldDumpSnapshot snapshot)
 {
     const auto helper = currentProcessIdentity();
     if (!helper)
         return;
     const auto path = studioCapturePath(store, project.id);
-    WorldDumpSnapshot snapshot;
-    snapshot.scriptHandles = handles;
     nlohmann::json capture{{"helper", helper->startToken}, {"helperPid", helper->processId}, {"pid", studio.processId},
         {"start", studio.startToken}, {"directory", project.directory}, {"active", true}, {"snapshot", snapshot}};
     if (const auto data = readSharedFile(path.generic_u8string()))
@@ -501,7 +624,7 @@ void publishStudioHandles(const ContextStore& store, const ContextProject& proje
         writeFileAtomically(path.generic_u8string(), capture.dump());
 }
 
-void clearStudioHandles(const ContextStore& store, const std::string& projectId)
+void clearStudioContext(const ContextStore& store, const std::string& projectId)
 {
     const auto path = studioCapturePath(store, projectId).generic_u8string();
     const auto data = readSharedFile(path);

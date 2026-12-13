@@ -60,7 +60,7 @@ LuduvoBindingRegistry::LuduvoBindingRegistry()
     configure(ClientLuduvoConfiguration{});
 }
 
-void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configuration)
+void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configuration, const LuduvoApiProfile& profile)
 {
     logging::Operation operation("bindings", "binding configuration");
     resourceBindings.clear();
@@ -68,17 +68,32 @@ void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configura
     configuredWarnings.clear();
     resourceBindings.reserve(luduvoBuiltinResourceBindings.size() + configuration.resources.bindings.size() + configuration.bindings.size());
     for (const LuduvoBuiltinResourceBinding& binding : luduvoBuiltinResourceBindings)
+    {
+        if (!profile.supports(binding.api))
+            continue;
         resourceBindings.push_back(
             {std::string(binding.symbol), {LuduvoBindingTargetKind::CallParameter, {std::string(binding.parameter)}, binding.variadic},
                 std::string(binding.kind), binding.pluralResourceNoun});
+    }
 
     colorBindings.reserve(luduvoBuiltinColorBindings.size() + configuration.bindings.size());
     for (const auto& binding : luduvoBuiltinFieldBindings)
+    {
+        if (!profile.supports(binding.api))
+            continue;
         resourceBindings.push_back({binding.symbol,
             {std::string_view(binding.target) == "member" ? LuduvoBindingTargetKind::Member : LuduvoBindingTargetKind::TypeArgument, {}, false},
             binding.group, false});
-    for (const LuduvoColorBinding& binding : luduvoBuiltinColorBindings)
-        colorBindings.push_back({binding.symbol, {LuduvoBindingTargetKind::CallParameter, binding.parameters}, binding.encoding});
+    }
+    if (profile.supports(LuduvoApiFeature::Modern))
+    {
+        resourceBindings.push_back({"World.Query", {LuduvoBindingTargetKind::CallArgument, {}, true, 0}, "query-component", false});
+        resourceBindings.push_back({"World.Spawn", {LuduvoBindingTargetKind::CallArgument, {}, false, 0}, "spawn-component", false});
+        resourceBindings.push_back({"Prefabs.Spawn", {LuduvoBindingTargetKind::CallArgument, {}, false, 1}, "spawn-component", false});
+    }
+    if (profile.supports(LuduvoApiFeature::Legacy))
+        for (const LuduvoColorBinding& binding : luduvoBuiltinColorBindings)
+            colorBindings.push_back({binding.symbol, {LuduvoBindingTargetKind::CallParameter, binding.parameters}, binding.encoding});
 
     auto configuredTarget = [&](const ClientLuduvoBindingConfiguration& configured, std::string_view label) -> std::optional<LuduvoBindingTarget>
     {
@@ -87,6 +102,8 @@ void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configura
         {
             if (configured.target->kind == "typeArgument")
                 target.kind = LuduvoBindingTargetKind::TypeArgument;
+            else if (configured.target->kind == "callArgument")
+                target.kind = LuduvoBindingTargetKind::CallArgument;
             else if (configured.target->kind == "member")
                 target.kind = LuduvoBindingTargetKind::Member;
             else if (configured.target->kind != "callParameter")
@@ -94,11 +111,11 @@ void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configura
                 configuredWarnings.push_back(std::string(label) + " has unknown target kind '" + configured.target->kind + "'.");
                 return std::nullopt;
             }
-            if (target.kind == LuduvoBindingTargetKind::TypeArgument)
+            if (target.kind == LuduvoBindingTargetKind::TypeArgument || target.kind == LuduvoBindingTargetKind::CallArgument)
             {
                 if (configured.target->index == 0)
                 {
-                    configuredWarnings.push_back(std::string(label) + " type argument index must be at least 1.");
+                    configuredWarnings.push_back(std::string(label) + " argument index must be at least 1.");
                     return std::nullopt;
                 }
                 target.index = configured.target->index - 1;
@@ -128,9 +145,9 @@ void LuduvoBindingRegistry::configure(const ClientLuduvoConfiguration& configura
 
         if (target.kind != LuduvoBindingTargetKind::CallParameter)
         {
-            if (!target.names.empty() || target.variadic)
+            if (!target.names.empty() || (target.variadic && target.kind != LuduvoBindingTargetKind::CallArgument))
             {
-                configuredWarnings.push_back(std::string(label) + " non-call targets cannot specify parameters or variadic.");
+                configuredWarnings.push_back(std::string(label) + " target cannot specify parameter names or this variadic mode.");
                 return std::nullopt;
             }
             return target;
@@ -249,7 +266,8 @@ std::vector<std::string> LuduvoBindingRegistry::resolveResourceTargets(std::stri
     if (!canonical)
         return result;
     for (const auto& binding : resourceBindings)
-        if (binding.symbol == *canonical && binding.target.kind == kind && binding.target.index == index)
+        if (binding.symbol == *canonical && binding.target.kind == kind &&
+            (binding.target.variadic ? index >= binding.target.index : binding.target.index == index))
             result.push_back(binding.kind);
     return result;
 }

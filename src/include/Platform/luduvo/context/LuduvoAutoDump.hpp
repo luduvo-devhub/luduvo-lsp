@@ -6,6 +6,7 @@
 #include <string>
 
 #include "Platform/luduvo/context/LuduvoWorldDump.hpp"
+#include "Platform/luduvo/context/LuduvoCaptureFeatures.hpp"
 
 namespace luduvo
 {
@@ -17,6 +18,8 @@ enum class DumpMethod
     Studio
 };
 
+std::optional<DumpMethod> selectAllowedDumpMethod(DumpMethod method, CaptureFeatures features);
+
 struct AutoDumpPlan
 {
     std::string projectId;
@@ -25,6 +28,7 @@ struct AutoDumpPlan
     std::string editorPath;
     std::chrono::seconds timeout{45};
     DumpMethod method = DumpMethod::Auto;
+    CaptureFeatures features{};
 };
 
 struct AutoDumpResult

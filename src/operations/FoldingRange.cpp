@@ -95,6 +95,9 @@ struct FoldingRangeVisitor : public Luau::AstVisitor
 
 std::vector<lsp::FoldingRange> WorkspaceFolder::foldingRange(const lsp::FoldingRangeParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("folding"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)

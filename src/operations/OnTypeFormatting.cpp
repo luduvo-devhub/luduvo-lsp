@@ -108,6 +108,9 @@ static std::optional<std::vector<lsp::TextEdit>> convertQuotesByHeuristic(const 
 
 lsp::DocumentOnTypeFormattingResult WorkspaceFolder::onTypeFormatting(const lsp::DocumentOnTypeFormattingParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("formatting.onType"))
+        return {};
+
     auto config = client->getConfiguration(rootUri);
 
     if (!config.format.convertQuotes)

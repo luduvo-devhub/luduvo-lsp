@@ -113,6 +113,69 @@ struct EventWriteVisitor : Luau::AstVisitor
     }
 };
 
+struct ComponentPresenceVisitor : Luau::AstVisitor
+{
+    const LuduvoDiagnosticContext& context;
+    DiagnosticReporter& reporter;
+
+    ComponentPresenceVisitor(const LuduvoDiagnosticContext& context, DiagnosticReporter& reporter)
+        : context(context)
+        , reporter(reporter)
+    {
+    }
+
+    void check(const Luau::AstExpr* expression)
+    {
+        if (const auto group = expression->as<Luau::AstExprGroup>())
+            return check(group->expr);
+        if (const auto unary = expression->as<Luau::AstExprUnary>(); unary && unary->op == Luau::AstExprUnary::Op::Not)
+            return check(unary->expr);
+
+        const Luau::AstExpr* receiver = nullptr;
+        std::string_view name;
+        if (const auto member = expression->as<Luau::AstExprIndexName>())
+        {
+            receiver = member->expr;
+            name = member->index.value;
+        }
+        else if (const auto index = expression->as<Luau::AstExprIndexExpr>())
+            if (const auto key = index->index->as<Luau::AstExprConstantString>())
+            {
+                receiver = index->expr;
+                name = {key->value.data, key->value.size};
+            }
+
+        // API 58 Entity.Position returns Vector3.Zero even when Position is absent.
+        if (!receiver || name != "Position")
+            return;
+        const auto type = context.expressionType(receiver);
+        const auto entity = type ? Luau::get<Luau::ExternType>(Luau::follow(*type)) : nullptr;
+        if (entity && entity->name == "Entity" && !context.hasTypeErrorAt(expression->location))
+            reporter.report(expression->location, "Position returns a zero vector when absent. Use :Has(Component.Position) to test for the component.");
+    }
+
+    bool visit(Luau::AstStatIf* statement) override
+    {
+        check(statement->condition);
+        return true;
+    }
+    bool visit(Luau::AstStatWhile* statement) override
+    {
+        check(statement->condition);
+        return true;
+    }
+    bool visit(Luau::AstStatRepeat* statement) override
+    {
+        check(statement->condition);
+        return true;
+    }
+    bool visit(Luau::AstExprIfElse* expression) override
+    {
+        check(expression->condition);
+        return true;
+    }
+};
+
 struct GlobalSelfVisitor : Luau::AstVisitor
 {
     DiagnosticReporter& reporter;
@@ -143,6 +206,50 @@ struct GlobalSelfVisitor : Luau::AstVisitor
     }
 };
 } // namespace
+
+void analyzeNetDeclarationConflicts(const LuduvoDiagnosticContext& context, DiagnosticReporter& reporter)
+{
+    const auto& input = context.diagnosticInput();
+    if (!input.module || !input.module->getModuleScope()->lookup(Luau::AstName("Net")))
+        return;
+    SchemaSyntax syntax(input.sourceModule.root);
+    const auto declarations = extractNetDeclarations(input.sourceModule.root, syntax);
+    const auto current = normalizeContextPath(input.path.generic_u8string());
+    for (const auto& declaration : declarations)
+    {
+        const auto compare = [&](const auto& candidates, const std::string& path)
+        {
+            for (const auto& other : candidates)
+            {
+                if (&other == &declaration || other.name != declaration.name)
+                    continue;
+                if (const auto difference = netDeclarationConflict(declaration, other))
+                {
+                    const Luau::Position position(declaration.line, declaration.column);
+                    const auto uri = Uri::file(path);
+                    const lsp::Position relatedPosition{other.line, 0};
+                    reporter.report(Luau::Location(position, {position.line, position.column + 1}),
+                        "Net message '" + declaration.name + "' conflicts with a declaration in " +
+                            std::filesystem::u8path(path).filename().generic_u8string() + ":" + std::to_string(other.line + 1) + ". " + *difference + ".",
+                        lsp::DiagnosticRelatedInformation{{uri, {relatedPosition, relatedPosition}}, "Conflicting Net declaration"});
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (compare(declarations, current) || !input.project)
+            continue;
+        for (const auto& [path, script] : input.project->scripts)
+            if (path != current && !script.builtin && compare(script.messages, path))
+                break;
+    }
+}
+
+void analyzeComponentPresence(const LuduvoDiagnosticContext& context, DiagnosticReporter& reporter)
+{
+    ComponentPresenceVisitor visitor(context, reporter);
+    context.sourceModule().root->visit(&visitor);
+}
 
 void analyzeAutorunSelfAccess(const LuduvoDiagnosticContext& context, DiagnosticReporter& reporter)
 {

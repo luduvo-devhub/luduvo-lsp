@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_API_PATH = Path(__file__).parent / "api-docs" / "en-us" / "luduvo-api.json"
-DEFAULT_RESOURCES_PATH = Path(__file__).parent / "api-docs" / "en-us" / "resources.luduvo.json"
+from dumpLuduvoTypes import latest_snapshot
+
 INSTANCE_METHOD = re.compile(r"^\(\s*self\s*:\s*Instance\b")
+ENTITY_METHOD = re.compile(r"^(?:function\s+\w+\(self\b|\(\s*self\s*:\s*Entity\b)")
 MEMBER_KINDS = {"type_member", "global_member"}
 README_STATS_START = "<!-- luduvo-api-stats:start -->"
 README_STATS_END = "<!-- luduvo-api-stats:end -->"
@@ -80,10 +81,18 @@ def count_entries(entries: list[dict[str, Any]]) -> dict[str, int]:
     types_without_members = [entry for entry in other_type_declarations if entry.get("name") not in type_member_owners]
     globals_with_members = [entry for entry in other_global_declarations if entry.get("name") in global_member_owners]
     globals_without_members = [entry for entry in other_global_declarations if entry.get("name") not in global_member_owners]
-    all_type_member_owners = {entry.get("owner") for entry in members if entry.get("kind") == "type_member"}
-    all_global_member_owners = {entry.get("owner") for entry in members if entry.get("kind") == "global_member"}
+    type_members = [entry for entry in members if entry.get("kind") == "type_member"]
+    global_members = [entry for entry in members if entry.get("kind") == "global_member"]
+    all_type_member_owners = {entry.get("owner") for entry in type_members}
+    all_global_member_owners = {entry.get("owner") for entry in global_members}
     all_types_with_members = [entry for entry in type_declarations if entry.get("name") in all_type_member_owners]
     all_globals_with_members = [entry for entry in global_declarations if entry.get("name") in all_global_member_owners]
+
+    entity_type_members = [entry for entry in type_members if entry.get("owner") == "Entity"]
+    entity_methods = [entry for entry in entity_type_members if ENTITY_METHOD.match(str(entry.get("type", "")))]
+    component_namespace_members = [entry for entry in type_members if entry.get("owner") == "ComponentNamespace"]
+    entity_global_members = [entry for entry in global_members if entry.get("owner") == "Entity"]
+
     instance_type_members = [entry for entry in instance_members if entry.get("kind") == "type_member"]
     world_type_members = [entry for entry in members if entry.get("kind") == "type_member" and entry.get("owner") == "World"]
 
@@ -110,8 +119,16 @@ def count_entries(entries: list[dict[str, Any]]) -> dict[str, int]:
     for label, values in (
         ("Type declarations", type_declarations),
         ("Global declarations", global_declarations),
-        ("Type members", [entry for entry in members if entry.get("kind") == "type_member"]),
-        ("Global members", [entry for entry in members if entry.get("kind") == "global_member"]),
+        ("Type members", type_members),
+        ("Global members", global_members),
+        ("All types without members", [entry for entry in type_declarations if entry.get("name") not in all_type_member_owners]),
+        ("Entity type members", entity_type_members),
+        ("Entity methods", entity_methods),
+        ("Entity fields", [entry for entry in entity_type_members if entry not in entity_methods]),
+        ("Component namespace members", component_namespace_members),
+        ("Remaining type members", [entry for entry in type_members if entry.get("owner") not in {"Entity", "ComponentNamespace"}]),
+        ("Entity global members", entity_global_members),
+        ("Remaining global members", [entry for entry in global_members if entry.get("owner") != "Entity"]),
         ("All types with members", all_types_with_members),
         ("All globals with members", all_globals_with_members),
         ("Other type declarations", other_type_declarations),
@@ -213,8 +230,9 @@ def render_statistics_tree(counts: dict[str, int], include_catalog_total: bool =
         if counts[docs_label or f"{label} with docs"] == 0
         else f"{counts[docs_label or f'{label} with docs']:,} documented"
     )
-    lines = [
-            f"├── {number('Total entries')} API entries ({coverage('Total entries', 'Entries with docs')})",
+    lines = [f"├── {number('Total entries')} API entries ({coverage('Total entries', 'Entries with docs')})"]
+    if counts["Direct game members"]:
+        lines += [
             (
                 f"│   ├── {number('Type entries')} Entries under {number('Type declarations')} Global Types "
                 f"({coverage('Type entries')})"
@@ -294,12 +312,58 @@ def render_statistics_tree(counts: dict[str, int], include_catalog_total: bool =
                 f"│       └── {number('Globals without members')} Variables without members "
                 f"(EventTableDump, handles, print, self, tick, warn | {coverage('Globals without members')})"
             ),
+        ]
+    else:
+        lines += [
+            f"│   ├── {number('Type entries')} entries under {number('Type declarations')} types ({coverage('Type entries')})",
             (
-                f"├── {number('Components')} Exposed* components "
-                f"(Anchored, MultiJump, etc. | {coverage('Components')})"
+                f"│   │   ├── {number('All types with members')} types with members "
+                f"(Entity, ComponentNamespace, Query, Signal, etc. | {coverage('All types with members')})"
             ),
-            "│   └── * = Luduvo uses more components than this, but those aren't exposed in scripts",
-            f"└── {number('Prefabs')} Prefabs (Part, Hotbar, etc. | {coverage('Prefabs')})",
+            f"│   │   │   ├── {number('Entity type members')} Entity members ({coverage('Entity type members')})",
+            (
+                f"│   │   │   │   ├── {number('Entity methods')} methods "
+                f"(entity:Has, entity:Find, entity:Set, etc. | {coverage('Entity methods')})"
+            ),
+            (
+                f"│   │   │   │   └── {number('Entity fields')} fields "
+                f"(entity.Position, entity.Parent, etc. | {coverage('Entity fields')})"
+            ),
+            (
+                f"│   │   │   ├── {number('Component namespace members')} Component namespace members "
+                f"(Component.Find, Component.Position, etc. | {coverage('Component namespace members')})"
+            ),
+            (
+                f"│   │   │   └── {number('Remaining type members')} other type members "
+                f"(Query.System, Signal.Connect, PluginEdit.Create, etc. | {coverage('Remaining type members')})"
+            ),
+            (
+                f"│   │   └── {number('All types without members')} types without member entries "
+                f"(AnimLayers, CharacterInit, WornInit, etc. | {coverage('All types without members')})"
+            ),
+            f"│   └── {number('Global entries')} entries under {number('Global declarations')} globals ({coverage('Global entries')})",
+            (
+                f"│       └── {number('All globals with members')} globals with separate member entries "
+                f"(Net, Input, Vector3, task, etc. | {coverage('All globals with members')})"
+            ),
+            (
+                f"│           ├── {number('Entity global members')} Entity global members "
+                f"(Entity.ActiveChanged, Entity.ChildAdded, Entity.Visible, etc. | {coverage('Entity global members')})"
+            ),
+            (
+                f"│           └── {number('Remaining global members')} other global members "
+                f"(Net.ToServer, Prefabs.Spawn, Vector3.new, task.wait, etc. | {coverage('Remaining global members')})"
+            ),
+        ]
+    component_examples = "Anchored, MultiJump" if counts["Direct game members"] else "Position, Character, Anchored"
+    prefab_examples = "Part, Hotbar" if counts["Direct game members"] else "Part, ScreenGui, SpawnLocation"
+    lines += [
+        (
+            f"├── {number('Components')} Exposed* components "
+            f"({component_examples}, etc. | {coverage('Components')})"
+        ),
+        "│   └── * = Luduvo uses more components than this, but those aren't exposed in scripts",
+        f"└── {number('Prefabs')} Prefabs ({prefab_examples}, etc. | {coverage('Prefabs')})",
     ]
     if include_catalog_total:
         lines = [
@@ -311,20 +375,7 @@ def render_statistics_tree(counts: dict[str, int], include_catalog_total: bool =
 
 
 def render_readme_statistics(counts: dict[str, int], luduvo_version: str) -> str:
-    if counts["Direct game members"]:
-        tree = render_statistics_tree(counts, include_catalog_total=False)
-    else:
-        tree = "\n".join(
-            f"{counts[key]:,} {label} ({counts[f'{key} with docs']:,} documented)"
-            for key, label in (
-                ("Type declarations", "type declarations"),
-                ("Type members", "type members"),
-                ("Global declarations", "global declarations"),
-                ("Global members", "global members"),
-                ("Components", "components"),
-                ("Prefabs", "prefabs"),
-            )
-        )
+    tree = render_statistics_tree(counts, include_catalog_total=False)
     return "\n".join(
         [
             README_STATS_START,
@@ -366,21 +417,24 @@ def main() -> None:
         "api_json",
         nargs="?",
         type=Path,
-        default=DEFAULT_API_PATH,
-        help=f"API catalog to count (default: {DEFAULT_API_PATH})",
+        help="API catalog to count (defaults to the latest archived level)",
     )
     parser.add_argument(
         "--resources-json",
         type=Path,
-        default=DEFAULT_RESOURCES_PATH,
-        help=f"Resource catalog used for the component count (default: {DEFAULT_RESOURCES_PATH})",
+        help="resource catalog for the component count (defaults to the matching API snapshot)",
     )
     parser.add_argument("--json", action="store_true", help="Print the counts as JSON")
     parser.add_argument("--update-readme", type=Path, help="Replace the marked statistics block in this README")
     parser.add_argument("--luduvo-version", help="Luduvo release version used with --update-readme")
     args = parser.parse_args()
 
-    counts = collect_counts(args.api_json, args.resources_json)
+    api_path = args.api_json
+    if api_path is None:
+        required = ("luduvo-api.json", "resources.luduvo.json") if args.resources_json is None else ("luduvo-api.json",)
+        api_path = latest_snapshot(*required) / "luduvo-api.json"
+    resources_path = args.resources_json or api_path.with_name("resources.luduvo.json")
+    counts = collect_counts(api_path, resources_path)
     if args.update_readme:
         if not args.luduvo_version:
             parser.error("--luduvo-version is required with --update-readme")

@@ -1,4 +1,8 @@
 #pragma once
+
+#include "Platform/luduvo/LuduvoApiProfile.hpp"
+
+#include "Platform/luduvo/LuduvoNotifications.hpp"
 #include "Platform/LSPPlatform.hpp"
 #include "LuduvoBindings.hpp"
 #include "diagnostics/LuduvoDiagnostics.hpp"
@@ -9,6 +13,11 @@
 namespace lsp
 {
 enum struct MessageType;
+}
+
+namespace luduvo
+{
+class ContextWarmupProgress;
 }
 
 class LuduvoPlatform : public LSPPlatform
@@ -23,16 +32,24 @@ class LuduvoPlatform : public LSPPlatform
     std::shared_ptr<luduvo::ContextHelperSession> contextHelperSession;
     std::shared_ptr<luduvo::ContextNotificationSubscription> contextNotificationSubscription;
     std::shared_ptr<int> contextCallbackLifetime;
+    std::shared_ptr<std::atomic<uint64_t>> publishedSchemaRevision;
+    std::shared_ptr<luduvo::ContextWarmupProgress> contextWarmup;
+    mutable uint32_t selectedDefinitionLevel = 0;
+    mutable LuduvoApiProfile apiProfile;
     std::unordered_set<std::string> reportedContextStates;
     std::unordered_set<std::string> openContextScripts;
+    std::map<std::string, ClientLuduvoDefinitionEnvironment> definitionEnvironments;
+    const std::string* matchDefinitionEnvironment(std::string_view filename) const;
 
     std::vector<LuduvoResolvedResourceBinding> resolveResourceBindings(
         const std::optional<std::string>& documentationSymbol, Luau::TypeId callableType);
     void reportConfigurationWarnings(std::string_view area, const std::vector<std::string>& warnings);
-    void configureContext();
+    void configureContext(luduvo::CaptureFeatures features);
     void subscribeContextNotifications();
     void updateContextRegistration();
     void notifyContextState(const lsp::DocumentUri& uri, bool force);
+    settings::CategoryConfiguration<bool> notificationFeatures;
+    luduvo::NotificationSender notificationSender(Client* client) const;
     bool notificationEnabled(std::string_view id) const;
     void sendPassiveNotification(std::string_view id, lsp::MessageType type, const std::string& message) const;
     void showManualDumpRequest(const luduvo::WorldDumpRequest& request, std::string message, std::string_view notificationId) const;
@@ -42,6 +59,7 @@ public:
     LuduvoPlatform(const ClientLuduvoConfiguration& configuration, WorkspaceFileResolver* fileResolver, WorkspaceFolder* workspaceFolder);
 
     const char* getBuiltinDocumentation() const override;
+    void addRequireAliases(Luau::Config& config) const override;
     std::vector<PlatformDefinitionEnvironment> getDefinitionEnvironments() const override;
     void mutateRegisteredDefinitions(Luau::GlobalTypes& globals, std::optional<nlohmann::json> metadata, const Luau::ScopePtr& scope) override;
     PlatformDefinitionConfiguration getDefinitionConfiguration() const override;

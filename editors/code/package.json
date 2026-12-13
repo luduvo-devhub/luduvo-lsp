@@ -336,6 +336,7 @@
         },
         "luduvo-lsp.platform.luduvo.dataDirectory": {
           "markdownDescription": "Luduvo's per-user Client data directory. Leave empty to use the operating-system default",
+          "markdownDeprecationMessage": "Use `#luduvo-lsp.platform.luduvo.directories.roaming#` and point it to the parent of the Client folder.",
           "type": "string",
           "default": "",
           "scope": "window"
@@ -451,7 +452,7 @@
                 },
                 "context.files.added": {
                   "type": "boolean",
-                  "default": true,
+                  "default": false,
                   "description": "Notify when inferred attached scripts are added to project context"
                 },
                 "context.project.stale": {
@@ -519,6 +520,11 @@
                   "default": false,
                   "description": "The last generated module reference is removed"
                 },
+                "slang.export.failed": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Notify when the configured Slang shader source export fails."
+                },
                 "server.crash-reporting": {
                   "type": "boolean",
                   "description": "All notifications under server.crash-reporting."
@@ -563,20 +569,99 @@
           "default": {},
           "scope": "window"
         },
+        "luduvo-lsp.platform.features": {
+          "markdownDescription": "Enable or disable workspace features by dotted category. A specific category takes precedence over its parent and the default. Existing feature settings still apply.",
+          "type": "object",
+          "properties": {
+            "default": { "type": "boolean" },
+            "categories": { "type": "object", "additionalProperties": { "type": "boolean" } }
+          },
+          "additionalProperties": false,
+          "default": {},
+          "scope": "resource"
+        },
+        "luduvo-lsp.platform.luduvo.slangExportPath": {
+          "markdownDescription": "Directory where Luduvo LSP exports the active installation's Slang shader sources in the background at startup. Matching files are overwritten when the sources change. Use an empty string to disable the export.",
+          "type": "string",
+          "default": "",
+          "scope": "resource"
+        },
+        "luduvo-lsp.platform.luduvo.definitions.scriptApiLevel": {
+          "markdownDescription": "Override the script API level used to select declarations. Zero uses cached context for the place at the workspace root when available. Reload the workspace after changing this setting or refreshing the saved API level.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0,
+          "scope": "resource"
+        },
+        "luduvo-lsp.platform.luduvo.definitions.environments": {
+          "markdownDescription": "Named declaration environments for server, client, Studio plugins, and custom scripts. The longest matching filename suffix wins. Studio plugin entrypoints under `plugins/<name>/init.lua` or `init.luau` also select the plugin environment. Omit a built-in file to use automatic discovery for the project API level. Reload after changing this setting.",
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "object",
+              "properties": {
+                "suffixes": { "type": "array", "items": { "type": "string" } },
+                "file": { "type": "string", "description": "Optional server declaration file relative to the workspace or an absolute path." }
+              },
+              "additionalProperties": false
+            },
+            "client": {
+              "type": "object",
+              "properties": {
+                "suffixes": { "type": "array", "items": { "type": "string" } },
+                "file": { "type": "string", "description": "Optional client declaration file relative to the workspace or an absolute path." }
+              },
+              "additionalProperties": false
+            },
+            "plugin": {
+              "type": "object",
+              "properties": {
+                "suffixes": { "type": "array", "items": { "type": "string" } },
+                "file": { "type": "string", "description": "Optional Studio plugin declarations layered on the selected server API. Accepts a workspace-relative or absolute path." }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "suffixes": { "type": "array", "items": { "type": "string" } },
+              "file": { "type": "string", "description": "Optional declaration file relative to the workspace or an absolute path." },
+              "base": { "type": "string", "enum": ["server", "client"], "default": "server" }
+            },
+            "additionalProperties": false
+          },
+          "default": {
+            "server": { "suffixes": [".server.lua", ".server.luau"] },
+            "client": { "suffixes": [".client.lua", ".client.luau"] },
+            "plugin": { "suffixes": [".plugin.lua", ".plugin.luau", ".plugins.lua", ".plugins.luau"] }
+          },
+          "scope": "resource"
+        },
         "luduvo-lsp.platform.luduvo.definitions.serverOverride": {
-          "markdownDescription": "Optional server declaration file. This overrides the active Luduvo installation and bundled fallback",
+          "markdownDescription": "Compatibility alias for the server environment's declaration file.",
+          "markdownDeprecationMessage": "Set `file` on the `server` entry in `#luduvo-lsp.platform.luduvo.definitions.environments#`.",
           "type": "string",
           "default": "",
           "scope": "window"
         },
         "luduvo-lsp.platform.luduvo.definitions.clientOverride": {
-          "markdownDescription": "Optional client declaration file. This overrides the active Luduvo installation and bundled fallback",
+          "markdownDescription": "Compatibility alias for the client environment's declaration file.",
+          "markdownDeprecationMessage": "Set `file` on the `client` entry in `#luduvo-lsp.platform.luduvo.definitions.environments#`.",
           "type": "string",
           "default": "",
           "scope": "window"
         },
+        "luduvo-lsp.platform.luduvo.definitions.defaultEnvironment": {
+          "markdownDescription": "Declaration environment used when no filename suffix or Studio plugin entrypoint matches. Use server, client, plugin, or a name from #luduvo-lsp.platform.luduvo.definitions.environments#. Null uses the old defaultScriptSide setting if present, otherwise server.",
+          "type": ["string", "null"],
+          "default": null,
+          "scope": "resource"
+        },
         "luduvo-lsp.platform.luduvo.definitions.defaultScriptSide": {
-          "markdownDescription": "Luduvo script side used by files without an exact `.client.lua`, `.client.luau`, `.server.lua`, or `.server.luau` suffix",
+          "markdownDescription": "Compatibility alias for the default server or client declaration environment.",
+          "markdownDeprecationMessage": "Use #luduvo-lsp.platform.luduvo.definitions.defaultEnvironment# instead.",
           "type": "string",
           "enum": [
             "server",
@@ -619,6 +704,16 @@
           "type": "object",
           "default": {},
           "properties": {
+            "net.conflicting-declaration": {
+              "type": "string",
+              "enum": ["default", "error", "warning", "information", "hint", "off"],
+              "description": "Incompatible registrations of the same Net message"
+            },
+            "component.presence": {
+              "type": "string",
+              "enum": ["default", "error", "warning", "information", "hint", "off"],
+              "description": "Using a fallback-backed entity property as a component presence check"
+            },
             "script.autorun-self-access": {
               "type": "string",
               "enum": [
@@ -885,6 +980,7 @@
             "default",
             "deprecation",
             "summary",
+            "notes",
             "resources",
             "divider",
             "type"
@@ -901,7 +997,7 @@
               "dataType": {
                 "type": "string",
                 "default": "string",
-                "description": "Luau data type accepted by this group. Only string is supported in this release"
+                "description": "Resource insertion format. Use string for string literals, componentHandle for typed component expressions, or componentInitializer for initializer keys"
               },
               "includeBuiltins": {
                 "type": "boolean",
@@ -1119,12 +1215,13 @@
                   "variadic": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Whether parameter identifies the callable's variadic tail"
+                    "description": "Whether a named parameter is variadic or a callArgument also covers subsequent arguments"
                   },
                   "kind": {
                     "type": "string",
                     "enum": [
                       "callParameter",
+                      "callArgument",
                       "typeArgument",
                       "member"
                     ],
@@ -1134,7 +1231,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 1,
-                    "description": "One-based type argument index; only used by typeArgument targets"
+                    "description": "One-based index for callArgument or typeArgument targets"
                   }
                 },
                 "oneOf": [
@@ -1155,6 +1252,7 @@
                     "properties": {
                       "kind": {
                         "enum": [
+                          "callArgument",
                           "typeArgument",
                           "member"
                         ]
@@ -1834,7 +1932,7 @@
       {
         "id": "getting-started",
         "title": "Getting Started with Luduvo",
-        "description": "Set up Luduvo types, project context, diagnostics, and logs.",
+        "description": "Set up Luduvo types, project context, Slang exports, diagnostics, and logs.",
         "steps": [
           {
             "id": "platform",
@@ -1866,6 +1964,15 @@
             ]
           },
           {
+            "id": "slang-export",
+            "title": "Export the Slang Shader API",
+            "description": "For shader projects, set an export directory and add it to your Slang language server’s search paths. Luduvo LSP refreshes the files in the background at startup.\n[Configure Slang Export](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.slangExportPath%22)",
+            "media": {
+              "markdown": "assets/walkthrough-slang-export.md"
+            },
+            "when": "config.luduvo-lsp.platform.type == 'luduvo'"
+          },
+          {
             "id": "luduvo-settings",
             "title": "Choose Diagnostics and Tooltip Content",
             "description": "Review Luduvo diagnostics, resource suggestions, tooltip sections, and optional notifications.\n[Configure Diagnostics](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.diagnostics%22)\n[Configure Tooltips](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.hover%22)\n[Configure Resources](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.resources%22)\n[Configure Notifications](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.notifications%22)",
@@ -1885,10 +1992,10 @@
           },
           {
             "id": "definitions",
-            "title": "Add Optional Custom Definitions",
-            "description": "Luduvo's built-in types load automatically. Register additional declaration files if your project uses custom globals or libraries.\n[Configure Type Definitions](command:workbench.action.openSettings?%22luduvo-lsp.types%22)",
+            "title": "Configure Script Declarations",
+            "description": "Luduvo loads server, client, and Studio plugin declarations automatically for the project's script API level. You can customize suffixes or add declarations for custom globals and libraries.\n[Configure Declaration Environments](command:workbench.action.openSettings?%22luduvo-lsp.platform.luduvo.definitions.environments%22)\n[Configure Additional Type Definitions](command:workbench.action.openSettings?%22luduvo-lsp.types%22)",
             "media": {
-              "markdown": "assets/empty.md"
+              "markdown": "assets/walkthrough-luduvo-settings.md"
             },
             "when": "config.luduvo-lsp.platform.type != 'roblox'"
           },
@@ -1921,7 +2028,7 @@
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.mjs --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
-    "package": "npm run check-types && node esbuild.mjs --production",
+    "package": "npm run check-types && node esbuild.mjs --production && node stage-server.mjs",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",

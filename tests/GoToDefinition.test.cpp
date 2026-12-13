@@ -5,6 +5,30 @@
 
 TEST_SUITE_BEGIN("GoToDefinition");
 
+TEST_CASE_FIXTURE(Fixture, "definition_ignores_property_location_outside_its_document")
+{
+    ScopedFastFlag solver(FFlag::LuauSolverV2, true);
+    workspace.frontend.setLuauSolverMode(Luau::SolverMode::New);
+    Luau::TypeArena arena;
+    Luau::TableType table;
+    table.state = Luau::TableState::Sealed;
+    auto property = Luau::Property::readonly(workspace.frontend.builtinTypes->numberType);
+    property.typeLocation = Luau::Location{{1188, 4}, {1188, 12}};
+    table.props.emplace("value", std::move(property));
+    const auto type = arena.addType(std::move(table));
+    workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
+    {
+        scope->bindings[Luau::AstName("external")] = Luau::Binding{type};
+    };
+    const auto [source, position] = sourceWithMarker("local value = external.val|ue");
+    const auto document = newDocument("main.luau", source);
+    lsp::DefinitionParams params;
+    params.textDocument = {document};
+    params.position = position;
+    const auto result = workspace.gotoDefinition(params, nullptr);
+    CHECK(result.empty());
+}
+
 TEST_CASE_FIXTURE(Fixture, "local_variable_definition")
 {
     auto [source, position] = sourceWithMarker(R"(

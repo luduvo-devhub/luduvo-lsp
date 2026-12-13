@@ -4,6 +4,7 @@
 #include "LSP/LanguageServer.hpp"
 #include "LSP/Client.hpp"
 #include "LSP/LuauExt.hpp"
+#include "Platform/luduvo/diagnostics/LuduvoDiagnosticAdapter.hpp"
 #include "Luau/TimeTrace.h"
 #include "LuauFileUtils.hpp"
 
@@ -19,9 +20,22 @@ static bool supportsRelatedDocuments(const lsp::ClientCapabilities& capabilities
     return capabilities.textDocument && capabilities.textDocument->diagnostic && capabilities.textDocument->diagnostic->relatedDocumentSupport;
 }
 
+static bool shouldReportLuauError(const Luau::TypeError& error, const ClientPlatformConfiguration& platform, const WorkspaceFolder& workspace)
+{
+    if (!platform.featureEnabled(Luau::get<Luau::SyntaxError>(error) ? "diagnostics.syntax" : "diagnostics.types"))
+        return false;
+    if (platform.type == LSPPlatformConfig::Luduvo && platform.featureEnabled("schema.components") &&
+        platform.featureEnabled("diagnostics.platform") && platform.featureEnabled("schema.components.entityAccess"))
+        if (const auto module = workspace.getModule(error.moduleName))
+            return !isIndexedLuduvoComponentAccess(error, *module);
+    return true;
+}
+
 static lsp::Diagnostic createPlatformDiagnostic(const PlatformDiagnostic& diagnostic, const TextDocument* textDocument)
 {
     lsp::Diagnostic result;
+    if (diagnostic.related)
+        result.relatedInformation.push_back(*diagnostic.related);
     result.code = diagnostic.code;
     result.source = diagnostic.source;
     result.message = diagnostic.message;
@@ -44,6 +58,27 @@ static lsp::Diagnostic createPlatformDiagnostic(const PlatformDiagnostic& diagno
     return result;
 }
 
+std::optional<lsp::DocumentDiagnosticReport> WorkspaceFolder::pendingDefinitionDiagnostics(const lsp::DocumentUri& uri)
+{
+    if (pendingDefinitionEnvironments.empty() || !fileResolver.getTextDocument(uri))
+        return std::nullopt;
+    const auto name = fileResolver.getModuleName(uri);
+    const auto environment = fileResolver.getEnvironmentForModule(name);
+    if (!environment || !pendingDefinitionEnvironments.count(*environment))
+        return std::nullopt;
+
+    lsp::DocumentDiagnosticReport report;
+    const auto config = client->getConfiguration(rootUri);
+    if (!config.platform.featureEnabled("diagnostics") || isDefinitionFile(uri, config))
+        return std::nullopt;
+    frontend.parse(name);
+    if (config.platform.featureEnabled("diagnostics.syntax"))
+        if (const auto source = frontend.getSourceModule(name))
+            for (const auto& error : source->parseErrors)
+                report.items.emplace_back(createParseErrorDiagnostic(error, fileResolver.getTextDocument(uri)));
+    return report;
+}
+
 /// Compute a document diagnostics report for a single file (and potentially related files)
 /// By default, this is called by the client for an open document. Hence we can expect that files are managed
 /// However, we sometimes call this as part of reverse-dependency updates (see updateTextDocument), where the file may be unmanaged
@@ -57,6 +92,10 @@ lsp::DocumentDiagnosticReport WorkspaceFolder::documentDiagnostics(
         lsp::DiagnosticServerCancellationData cancellationData{/*retriggerRequest: */ true};
         throw JsonRpcException(lsp::ErrorCode::ServerCancelled, "server not yet received configuration for diagnostics", cancellationData);
     }
+
+    const auto config = client->getConfiguration(rootUri);
+    if (!config.platform.featureEnabled("diagnostics"))
+        return {};
 
     // TODO: should we apply a resultId and return an unchanged report if unchanged?
     lsp::DocumentDiagnosticReport report;
@@ -78,8 +117,6 @@ lsp::DocumentDiagnosticReport WorkspaceFolder::documentDiagnostics(
     if (!frontend.getSourceModule(moduleName))
         return report;
 
-    auto config = client->getConfiguration(rootUri);
-
     // If the file is a definitions file, then don't display any diagnostics
     if (isDefinitionFile(params.textDocument.uri, config))
         return report;
@@ -88,6 +125,8 @@ lsp::DocumentDiagnosticReport WorkspaceFolder::documentDiagnostics(
     // Note that type errors can extend to related modules in the require graph - so we report related information here
     for (auto& error : cr.errors)
     {
+        if (!shouldReportLuauError(error, config.platform, *this))
+            continue;
         if (error.moduleName == moduleName)
         {
             auto diagnostic = createTypeErrorDiagnostic(error, &fileResolver, *textDocument);
@@ -120,19 +159,25 @@ lsp::DocumentDiagnosticReport WorkspaceFolder::documentDiagnostics(
 
     // Report Lint Warnings
     // Lints only apply to the current file
-    for (auto& error : cr.lintResult.errors)
+    if (config.platform.featureEnabled("diagnostics.lint"))
     {
-        auto diagnostic = createLintDiagnostic(error, *textDocument);
-        diagnostic.severity = lsp::DiagnosticSeverity::Error; // Report this as an error instead
-        report.items.emplace_back(diagnostic);
+        for (auto& error : cr.lintResult.errors)
+        {
+            auto diagnostic = createLintDiagnostic(error, *textDocument);
+            diagnostic.severity = lsp::DiagnosticSeverity::Error; // Report this as an error instead
+            report.items.emplace_back(diagnostic);
+        }
+        for (auto& error : cr.lintResult.warnings)
+            report.items.emplace_back(createLintDiagnostic(error, *textDocument));
     }
-    for (auto& error : cr.lintResult.warnings)
-        report.items.emplace_back(createLintDiagnostic(error, *textDocument));
 
-    const auto module = getModule(moduleName);
-    for (const PlatformDiagnostic& diagnostic :
-        platform->collectDiagnostics({moduleName, params.textDocument.uri, *frontend.getSourceModule(moduleName), module}))
-        report.items.push_back(createPlatformDiagnostic(diagnostic, *textDocument));
+    if (config.platform.featureEnabled("diagnostics.platform"))
+    {
+        const auto module = getModule(moduleName);
+        for (const PlatformDiagnostic& diagnostic :
+            platform->collectDiagnostics({moduleName, params.textDocument.uri, *frontend.getSourceModule(moduleName), module}))
+            report.items.push_back(createPlatformDiagnostic(diagnostic, *textDocument));
+    }
 
     return report;
 }
@@ -186,7 +231,7 @@ lsp::WorkspaceDiagnosticReport WorkspaceFolder::workspaceDiagnostics(const lsp::
 
         // If we don't have workspace diagnostics enabled, or we are are ignoring this file
         // Then provide an empty report to clear the file diagnostics
-        if (!config.diagnostics.workspace || isIgnoredFile(uri, config))
+        if (!config.diagnostics.workspace || !config.platform.featureEnabled("diagnostics") || isIgnoredFile(uri, config))
         {
             workspaceReport.items.emplace_back(documentReport);
             continue;
@@ -211,6 +256,8 @@ lsp::WorkspaceDiagnosticReport WorkspaceFolder::workspaceDiagnostics(const lsp::
         // Only report errors for the current file
         for (auto& error : cr.errors)
         {
+            if (!shouldReportLuauError(error, config.platform, *this))
+                continue;
             if (error.moduleName == moduleName)
             {
                 auto diagnostic = createTypeErrorDiagnostic(error, &fileResolver, document);
@@ -219,18 +266,25 @@ lsp::WorkspaceDiagnosticReport WorkspaceFolder::workspaceDiagnostics(const lsp::
         }
 
         // Report Lint Warnings
-        for (auto& error : cr.lintResult.errors)
+        if (config.platform.featureEnabled("diagnostics.lint"))
         {
-            auto diagnostic = createLintDiagnostic(error, document);
-            diagnostic.severity = lsp::DiagnosticSeverity::Error; // Report this as an error instead
-            documentReport.items.emplace_back(diagnostic);
+            for (auto& error : cr.lintResult.errors)
+            {
+                auto diagnostic = createLintDiagnostic(error, document);
+                diagnostic.severity = lsp::DiagnosticSeverity::Error; // Report this as an error instead
+                documentReport.items.emplace_back(diagnostic);
+            }
+            for (auto& error : cr.lintResult.warnings)
+                documentReport.items.emplace_back(createLintDiagnostic(error, document));
         }
-        for (auto& error : cr.lintResult.warnings)
-            documentReport.items.emplace_back(createLintDiagnostic(error, document));
 
-        const auto module = getModule(moduleName);
-        for (const PlatformDiagnostic& diagnostic : platform->collectDiagnostics({moduleName, uri, *frontend.getSourceModule(moduleName), module}))
-            documentReport.items.push_back(createPlatformDiagnostic(diagnostic, document));
+        if (config.platform.featureEnabled("diagnostics.platform"))
+        {
+            const auto module = getModule(moduleName);
+            for (const PlatformDiagnostic& diagnostic :
+                platform->collectDiagnostics({moduleName, uri, *frontend.getSourceModule(moduleName), module}))
+                documentReport.items.push_back(createPlatformDiagnostic(diagnostic, document));
+        }
 
         workspaceReport.items.emplace_back(documentReport);
     }

@@ -5,6 +5,14 @@
 
 #include <algorithm>
 
+static std::optional<lsp::Location> definitionLocation(const TextDocument* document, const Uri& uri, const Luau::Location& location)
+{
+    const auto lineCount = document->lineCount();
+    if (location.begin.line >= lineCount || location.end.line >= lineCount || location.end < location.begin)
+        return std::nullopt;
+    return lsp::Location{uri, document->convertLocation(location)};
+}
+
 struct LocationInformation
 {
     std::optional<std::string> definitionModuleName;
@@ -76,6 +84,9 @@ static std::vector<LocationInformation> findLocationsForExpr(const Luau::ModuleP
 
 lsp::DefinitionResult WorkspaceFolder::gotoDefinition(const lsp::DefinitionParams& params, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.definition"))
+        return {};
+
     lsp::DefinitionResult result{};
 
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
@@ -109,14 +120,16 @@ lsp::DefinitionResult WorkspaceFolder::gotoDefinition(const lsp::DefinitionParam
         {
             if (auto document = fileResolver.getOrCreateTextDocumentFromModuleName(ftv->definition->definitionModuleName.value()))
             {
-                result.emplace_back(lsp::Location{document->uri(), lsp::Range{document->convertPosition(ftv->definition->originalNameLocation.begin),
-                                                                       document->convertPosition(ftv->definition->originalNameLocation.end)}});
-                return result;
+                if (auto target = definitionLocation(*document, document->uri(), ftv->definition->originalNameLocation))
+                {
+                    result.push_back(std::move(*target));
+                    return result;
+                }
             }
         }
 
-        result.emplace_back(lsp::Location{params.textDocument.uri,
-            lsp::Range{textDocument->convertPosition(binding->location.begin), textDocument->convertPosition(binding->location.end)}});
+        if (auto target = definitionLocation(textDocument, params.textDocument.uri, binding->location))
+            result.push_back(std::move(*target));
         return result;
     }
 
@@ -136,15 +149,15 @@ lsp::DefinitionResult WorkspaceFolder::gotoDefinition(const lsp::DefinitionParam
                     {
                         if (auto document = fileResolver.getOrCreateTextDocumentFromModuleName(*definitionModuleName))
                         {
-                            result.emplace_back(lsp::Location{
-                                *uri, lsp::Range{document->convertPosition(location->begin), document->convertPosition(location->end)}});
+                            if (auto target = definitionLocation(*document, *uri, *location))
+                                result.push_back(std::move(*target));
                         }
                     }
                 }
                 else
                 {
-                    result.emplace_back(lsp::Location{params.textDocument.uri,
-                        lsp::Range{textDocument->convertPosition(location->begin), textDocument->convertPosition(location->end)}});
+                    if (auto target = definitionLocation(textDocument, params.textDocument.uri, *location))
+                        result.push_back(std::move(*target));
                 }
             }
         }
@@ -185,8 +198,8 @@ lsp::DefinitionResult WorkspaceFolder::gotoDefinition(const lsp::DefinitionParam
         if (!referenceTextDocument || !location)
             return result;
 
-        result.emplace_back(lsp::Location{referenceTextDocument->uri(),
-            lsp::Range{referenceTextDocument->convertPosition(location->begin), referenceTextDocument->convertPosition(location->end)}});
+        if (auto target = definitionLocation(*referenceTextDocument, referenceTextDocument->uri(), *location))
+            result.push_back(std::move(*target));
     }
 
     // Fallback: if no results found so far, we can try checking if this is within a require statement
@@ -223,6 +236,9 @@ lsp::DefinitionResult WorkspaceFolder::gotoDefinition(const lsp::DefinitionParam
 std::optional<lsp::Location> WorkspaceFolder::gotoTypeDefinition(
     const lsp::TypeDefinitionParams& params, const LSPCancellationToken& cancellationToken)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.typeDefinition"))
+        return {};
+
     // If its a binding, we should find its assigned type if possible, and then find the definition of that type
     // If its a type, then just find the definintion of that type (i.e. the type alias)
 
@@ -284,8 +300,7 @@ std::optional<lsp::Location> WorkspaceFolder::gotoTypeDefinition(
             if (!referenceTextDocument || !location)
                 return std::nullopt;
 
-            return lsp::Location{referenceTextDocument->uri(),
-                lsp::Range{referenceTextDocument->convertPosition(location->begin), referenceTextDocument->convertPosition(location->end)}};
+            return definitionLocation(*referenceTextDocument, referenceTextDocument->uri(), *location);
         }
         return std::nullopt;
     };
@@ -310,8 +325,7 @@ std::optional<lsp::Location> WorkspaceFolder::gotoTypeDefinition(
             {
                 auto document = fileResolver.getOrCreateTextDocumentFromModuleName(*definitionModuleName);
                 if (document)
-                    return lsp::Location{
-                        document->uri(), lsp::Range{document->convertPosition(location->begin), document->convertPosition(location->end)}};
+                    return definitionLocation(*document, document->uri(), *location);
             }
         }
     }

@@ -638,11 +638,13 @@ static std::vector<std::string> capturedSceneSections(const WorldDumpSnapshot& s
     return sections;
 }
 
-std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject& project, json* captureDetails) const
+std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject& project, json* captureDetails, CaptureFeatures features) const
 {
     auto snapshot = project.snapshotPath.empty() ? std::nullopt : readWorldSnapshot(project.snapshotPath);
     const auto alternate = (captureDetails || (snapshot && project.fresh)) ? loadAlternateWorld(project) : std::nullopt;
     auto studio = loadStudioCapture(*this, project);
+    const bool useSnapshot = snapshot && features.allowsWorld(snapshot->sceneFormat != 0);
+    const bool useAlternate = alternate && features.allowsWorld(alternate->sceneFormat != 0);
     json handleSources = json::object();
     if (captureDetails)
     {
@@ -651,12 +653,15 @@ std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject
         {
             if (!world.scriptHandles.empty())
                 sections.emplace_back("handles");
+            if (!world.liveChildren.empty())
+                sections.emplace_back("hierarchy overlay");
             latest[producer] = {{"state", state}, {"capturedAtUnixMs", world.capturedAtUnixMs ? json(world.capturedAtUnixMs) : json(nullptr)},
                 {"sourcePath", world.sourcePath.empty() ? json(nullptr) : json(world.sourcePath)}, {"inputSource", world.inputSource},
+                {"scriptApiLevel", world.scriptApiLevel ? json(*world.scriptApiLevel) : json(nullptr)},
                 {"sections", std::move(sections)}, {"handleScripts", world.scriptHandles.size()}};
         };
         if (alternate)
-            record(*alternate, dumpProducer(*alternate), "previous", capturedSceneSections(*alternate));
+            record(*alternate, dumpProducer(*alternate), useAlternate ? "previous" : "disabled", capturedSceneSections(*alternate));
 
         json fields = {{"hierarchy", nullptr}, {"attachments", nullptr}, {"tags", nullptr}, {"attributes", nullptr},
             {"components", nullptr}, {"prefabs", nullptr}, {"singletons", nullptr}};
@@ -664,15 +669,18 @@ std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject
         {
             const auto source = dumpProducer(*snapshot);
             const auto sections = capturedSceneSections(*snapshot);
-            for (const auto& section : sections)
-                fields[section] = source;
-            record(*snapshot, source, project.fresh ? "current" : "stale", sections);
+            if (useSnapshot)
+                for (const auto& section : sections)
+                    fields[section] = source;
+            record(*snapshot, source, useSnapshot ? (project.fresh ? "current" : "stale") : "disabled", sections);
         }
         if (studio)
-            record(studio->snapshot, "studio-lsp", studio->active ? "current" : "inactive", {});
+            record(studio->snapshot, "studio-lsp", features.liveStudio ? (studio->active ? "current" : "inactive") : "disabled", {});
         *captureDetails = {{"latest", std::move(latest)}, {"fields", std::move(fields)}};
     }
 
+    if (!useSnapshot)
+        snapshot.reset();
     if (snapshot && !project.fresh)
         snapshot->scriptHandles.clear();
     if (snapshot && project.fresh)
@@ -680,7 +688,7 @@ std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject
         if (captureDetails)
             for (const auto& entry : snapshot->scriptHandles)
                 handleSources[entry.first] = dumpProducer(*snapshot);
-        if (alternate && bool(alternate->sceneFormat) != bool(snapshot->sceneFormat))
+        if (useAlternate && bool(alternate->sceneFormat) != bool(snapshot->sceneFormat))
         {
             for (const auto& entry : alternate->scriptHandles)
             {
@@ -692,10 +700,20 @@ std::optional<WorldDumpSnapshot> ContextStore::resolveWorld(const ContextProject
             }
         }
     }
-    if (studio && studio->active && !studio->snapshot.scriptHandles.empty())
+    if (features.liveStudio && studio && studio->active &&
+        ((features.studioHandles && !studio->snapshot.scriptHandles.empty()) ||
+            (features.studioHierarchy && !studio->snapshot.liveChildren.empty())))
     {
         if (!snapshot)
             snapshot.emplace();
+        if (features.studioHierarchy)
+            snapshot->liveChildren = std::move(studio->snapshot.liveChildren);
+        if (!snapshot->liveChildren.empty())
+            snapshot->liveHierarchyCapturedAt = studio->snapshot.capturedAtUnixMs;
+        if (captureDetails && !snapshot->liveChildren.empty())
+            (*captureDetails)["fields"]["hierarchyOverlay"] = "studio-lsp";
+        if (!features.studioHandles)
+            studio->snapshot.scriptHandles.clear();
         for (auto& entry : studio->snapshot.scriptHandles)
         {
             snapshot->scriptHandles.insert_or_assign(entry.first, std::move(entry.second));
@@ -741,14 +759,30 @@ std::vector<ContextClientRegistration> ContextStore::clientRegistrations(bool in
     return result;
 }
 
-std::vector<std::string> ContextStore::liveProjectIds() const
+std::vector<std::string> ContextStore::liveProjectIds(bool requireLiveStudio) const
 {
     std::set<std::string> result;
     for (const ContextClientRegistration& registration : clientRegistrations(false))
         for (const auto& [_, projects] : registration.workspaces)
             for (const ContextClientProject& project : projects)
-                result.insert(project.id);
+                if (!requireLiveStudio || project.liveStudio)
+                    result.insert(project.id);
     return {result.begin(), result.end()};
+}
+
+std::map<std::string, CaptureFeatures> ContextStore::liveStudioProjects() const
+{
+    std::map<std::string, CaptureFeatures> result;
+    for (const auto& registration : clientRegistrations(false))
+        for (const auto& [_, projects] : registration.workspaces)
+            for (const auto& project : projects)
+                if (project.liveStudio && (project.studioHandles || project.studioHierarchy))
+                {
+                    auto& features = result.try_emplace(project.id, CaptureFeatures{true, true, true, false, false}).first->second;
+                    features.studioHandles |= project.studioHandles;
+                    features.studioHierarchy |= project.studioHierarchy;
+                }
+    return result;
 }
 
 size_t ContextStore::liveClientCount() const

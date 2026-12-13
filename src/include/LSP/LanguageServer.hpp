@@ -1,6 +1,9 @@
 #include <optional>
 #include <queue>
 #include <condition_variable>
+#include <chrono>
+#include <future>
+#include <unordered_map>
 
 #include "LSP/JsonRpc.hpp"
 #include "nlohmann/json.hpp"
@@ -45,6 +48,7 @@ private:
     // This is common if the client has not yet opened a folder
     WorkspaceFolderPtr nullWorkspace;
     std::vector<WorkspaceFolderPtr> workspaceFolders;
+    std::unordered_map<Uri, std::future<void>, UriHash> slangExports;
 
     std::vector<json_rpc::JsonRpcMessage> configPostponedMessages;
 
@@ -76,6 +80,8 @@ private:
 
     lsp::InitializeResult onInitialize(const lsp::InitializeParams& params);
     void onInitialized([[maybe_unused]] const lsp::InitializedParams& params);
+    void startSlangExport(const Uri& workspace, const ClientConfiguration& config);
+    void startSlangExportsWithGlobalConfiguration();
 
     void onDidOpenTextDocument(const lsp::DidOpenTextDocumentParams& params);
     void onDidChangeTextDocument(const lsp::DidChangeTextDocumentParams& params);
@@ -99,6 +105,24 @@ private:
     std::mutex messagesMutex;
     std::condition_variable messagesCv;
     std::queue<json_rpc::JsonRpcMessage> messages;
+    // The message processor owns this queue and the workspace frontends.
+    enum class PendingDiagnosticKind
+    {
+        Open,
+        Edit,
+        Refresh,
+    };
+    struct PendingEditDiagnostics
+    {
+        std::weak_ptr<WorkspaceFolder> workspace;
+        size_t version;
+        PendingDiagnosticKind kind;
+        std::vector<Luau::ModuleName> dependents;
+        std::chrono::steady_clock::time_point due;
+    };
+    std::unordered_map<lsp::DocumentUri, PendingEditDiagnostics, UriHash> pendingEditDiagnostics;
+    void scheduleDiagnostics(const lsp::DocumentUri& uri, const WorkspaceFolderPtr& workspace, size_t version, PendingDiagnosticKind kind,
+        const std::vector<Luau::ModuleName>& dependents = {});
     Thread messageProcessorThread;
     std::unordered_map<id_type, LSPCancellationToken> cancellationTokens;
 };

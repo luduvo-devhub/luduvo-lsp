@@ -7,21 +7,48 @@
 #include "Platform/luduvo/LuduvoDefinitionResolver.hpp"
 #include "LuduvoDefinitions.hpp"
 #include "LuduvoDocumentation.hpp"
+#include "LuauFileUtils.hpp"
 #include "LSP/Workspace.hpp"
 #include "LSP/WorkspaceFileResolver.hpp"
 #include "LSP/Utils.hpp"
 #include "LSP/AtomicFile.hpp"
 #include "Platform/luduvo/context/LuduvoContextReport.hpp"
 #include "Luau/Common.h"
+#include "Luau/TypePack.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <filesystem>
+#include <mutex>
 #include <string_view>
 
 static constexpr const char* kServerEnvironment = "LuduvoServer";
 static constexpr const char* kClientEnvironment = "LuduvoClient";
+static constexpr const char* kPluginEnvironment = "LuduvoPlugin";
+
+static bool isBuiltinDefinitionEnvironment(std::string_view name)
+{
+    return name == "server" || name == "client" || name == "plugin";
+}
+static std::string definitionEnvironmentId(std::string_view name)
+{
+    if (name == "server")
+        return kServerEnvironment;
+    if (name == "client")
+        return kClientEnvironment;
+    if (name == "plugin")
+        return kPluginEnvironment;
+    return "LuduvoCustom:" + std::string(name);
+}
+
+static std::string_view defaultDefinitionEnvironment(const ClientLuduvoDefinitionsConfiguration& definitions)
+{
+    if (definitions.defaultEnvironment)
+        return *definitions.defaultEnvironment;
+    return definitions.defaultScriptSide == LuduvoScriptSide::Client ? "client" : "server";
+}
+
 static constexpr std::string_view kAutoDumpStartedNotification = "context.autodump.started";
 static constexpr std::string_view kAutoDumpFailedNotification = "context.autodump.failed";
 static constexpr std::string_view kContextUpdatedNotification = "context.updated";
@@ -35,11 +62,111 @@ static constexpr std::string_view kContextTrackingStoppedNotification = "context
 static constexpr std::string_view kDumpMethodNotification = "context.dump.choose-method";
 static constexpr std::string_view kContextStaleNotification = "context.project.stale";
 
-static void sendManualDumpRequest(Client* client, const luduvo::WorldDumpRequest& request, std::string message, std::string_view notificationId,
-    bool showPopup, const std::function<void()>& run = {})
+namespace luduvo
 {
+class ContextWarmupProgress : public std::enable_shared_from_this<ContextWarmupProgress>
+{
+    Client* client;
+    const std::string stateDirectory;
+    std::mutex mutex;
+    struct Job
+    {
+        std::string name;
+        lsp::ProgressToken token;
+        bool started = false;
+    };
+    std::map<std::string, Job> jobs;
+
+public:
+    ContextWarmupProgress(Client* client, std::string stateDirectory)
+        : client(client)
+        , stateDirectory(std::move(stateDirectory))
+    {
+    }
+
+    ~ContextWarmupProgress()
+    {
+        for (const auto& [_, job] : jobs)
+            if (job.started)
+                client->sendWorkDoneProgressEnd(job.token);
+    }
+
+    bool start(const ContextClientProject& project)
+    {
+        if (loadProjectSchemas(stateDirectory, project.id))
+            return false;
+        std::lock_guard lock(mutex);
+        if (jobs.count(project.id))
+            return true;
+        static std::atomic<unsigned> nextToken{0};
+        Job job{project.name, "luduvo/context/warmup/" + std::to_string(nextToken++)};
+        const auto token = job.token;
+        jobs.emplace(project.id, std::move(job));
+
+        if (client->requestWorkDoneProgress(token, [weak = weak_from_this(), projectId = project.id, token](const auto& response)
+                {
+                    if (auto progress = weak.lock())
+                    {
+                        std::lock_guard lock(progress->mutex);
+                        const auto found = progress->jobs.find(projectId);
+                        if (response.error)
+                        {
+                            if (found != progress->jobs.end() && found->second.token == token)
+                                progress->jobs.erase(found);
+                            return;
+                        }
+                        if (found == progress->jobs.end() || !(found->second.token == token))
+                        {
+                            progress->client->sendWorkDoneProgressEnd(token);
+                            return;
+                        }
+                        if (loadProjectSchemas(progress->stateDirectory, projectId))
+                        {
+                            progress->jobs.erase(found);
+                            progress->client->sendWorkDoneProgressEnd(token);
+                            return;
+                        }
+                        found->second.started = true;
+                        progress->client->sendWorkDoneProgressBegin(token, "Preparing Luduvo project context", found->second.name);
+                    }
+                }))
+            return true;
+        jobs.erase(project.id);
+        return false;
+    }
+
+    void finishReady()
+    {
+        std::lock_guard lock(mutex);
+        for (auto it = jobs.begin(); it != jobs.end();)
+        {
+            if (!loadProjectSchemas(stateDirectory, it->first))
+            {
+                ++it;
+                continue;
+            }
+            if (it->second.started)
+                client->sendWorkDoneProgressEnd(it->second.token);
+            it = jobs.erase(it);
+        }
+    }
+
+    void stop(const std::string& projectId)
+    {
+        std::lock_guard lock(mutex);
+        const auto job = jobs.extract(projectId);
+        if (!job.empty() && job.mapped().started)
+            client->sendWorkDoneProgressEnd(job.mapped().token);
+    }
+};
+} // namespace luduvo
+
+static void sendManualDumpRequest(Client* client, const luduvo::WorldDumpRequest& request, std::string message, std::string_view notificationId,
+    const luduvo::NotificationSender& sender, bool force = false, const std::function<void()>& run = {})
+{
+    if (!request.features.allowsWorld(request.method == luduvo::DumpMethod::SavedScene))
+        return;
     message += "\n" + request.command;
-    const luduvo::NotificationSender sender(client, {std::nullopt, {{std::string(notificationId), showPopup}}});
     std::vector<lsp::MessageActionItem> actions{{"Copy command"}, {"Copy output path"}};
     if (run)
         actions.insert(actions.begin(), {"Run now"});
@@ -57,7 +184,7 @@ static void sendManualDumpRequest(Client* client, const luduvo::WorldDumpRequest
             if (title != "Copy command" && title != "Copy output path")
                 return;
             client->sendNotification("$/command", json{{"command", "luduvo-lsp.copyText"}, {"data", title == "Copy command" ? command : outputPath}});
-        });
+        }, force);
 }
 
 static bool isAutorunScriptPath(const std::string& path)
@@ -79,7 +206,7 @@ static bool isAutorunScriptPath(const std::string& path)
 LUAU_FASTFLAG(LuauSolverV2)
 
 static bool startAutomaticDump(Client* client, const std::shared_ptr<luduvo::ContextHelperSession>& session, const std::weak_ptr<int>& lifetime,
-    const luduvo::WorldDumpRequest& request, const ClientLuduvoNotificationConfiguration& notifications);
+    const luduvo::WorldDumpRequest& request, const luduvo::NotificationSender& sender);
 
 static luduvo::DumpMethod configuredDumpMethod(std::string_view value)
 {
@@ -91,13 +218,17 @@ static luduvo::DumpMethod configuredDumpMethod(std::string_view value)
 }
 
 static bool chooseDumpMethod(Client* client, const std::shared_ptr<luduvo::ContextHelperSession>& session, const std::weak_ptr<int>& lifetime,
-    const luduvo::WorldDumpRequest& request, const ClientLuduvoNotificationConfiguration& notifications, std::string_view setting, bool manual,
+    const luduvo::WorldDumpRequest& request, const luduvo::NotificationSender& sender, std::string_view setting, bool manual,
     const std::function<bool(luduvo::DumpMethod)>& use)
 {
-    if (setting != "ask")
-        return use(configuredDumpMethod(setting));
+    const auto method = luduvo::selectAllowedDumpMethod(configuredDumpMethod(setting), request.features);
+    if (!method)
+        return false;
+    if (setting != "ask" || *method != luduvo::DumpMethod::Auto)
+        return use(*method);
 
-    const luduvo::NotificationSender sender(client, notifications);
+    if (!client->nativeDumpMethodPicker && !sender.available(kDumpMethodNotification))
+        return use(*method);
     if (!manual &&
         ((!client->nativeDumpMethodPicker && !sender.enabled(kDumpMethodNotification)) || !luduvo::claimAutomaticDumpChoice(session, request)))
         return true;
@@ -122,21 +253,22 @@ static bool chooseDumpMethod(Client* client, const std::shared_ptr<luduvo::Conte
 }
 
 static bool requestBackgroundDump(Client* client, const std::shared_ptr<luduvo::ContextHelperSession>& session, const std::weak_ptr<int>& lifetime,
-    const luduvo::WorldDumpRequest& request, const ClientLuduvoNotificationConfiguration& notifications, std::string_view setting)
+    const luduvo::WorldDumpRequest& request, const luduvo::NotificationSender& sender, std::string_view setting)
 {
     const std::weak_ptr<luduvo::ContextHelperSession> helper = session;
-    return chooseDumpMethod(client, session, lifetime, request, notifications, setting, false,
-        [client, helper, lifetime, request, notifications](luduvo::DumpMethod method)
+    return chooseDumpMethod(client, session, lifetime, request, sender, setting, false,
+        [client, helper, lifetime, request, sender](luduvo::DumpMethod method)
         {
             auto session = helper.lock();
             auto selected = request;
             selected.method = method;
-            if (session && startAutomaticDump(client, session, lifetime, selected, notifications))
+            if (session && startAutomaticDump(client, session, lifetime, selected, sender))
                 return true;
-            const luduvo::NotificationSender sender(client, notifications);
-            sendManualDumpRequest(client, request,
-                "Automatic refresh could not start. Run this command in Luduvo Studio:", kAutoDumpFailedNotification,
-                sender.enabled(kAutoDumpFailedNotification));
+                    if (request.features.worldDump)
+                sendManualDumpRequest(client, request,
+                    "Automatic refresh could not start. Run this command in Luduvo Studio:", kAutoDumpFailedNotification, sender);
+            else
+                sender.show(kAutoDumpFailedNotification, lsp::MessageType::Warning, "Automatic project-context refresh could not start.");
             return true;
         });
 }
@@ -160,22 +292,27 @@ static std::string quoteDumpCommandArgument(std::string_view value)
 
 static void handleStaleProject(Client* client, const std::weak_ptr<int>& lifetime, const std::weak_ptr<luduvo::ContextHelperSession>& session,
     const std::shared_ptr<luduvo::ContextProvider>& provider, const ClientLuduvoContextConfiguration& context,
-    const ClientLuduvoNotificationConfiguration& notifications, const luduvo::ContextClientProject& project)
+    const luduvo::NotificationSender& sender, const luduvo::ContextClientProject& project)
 {
     const auto request = provider->createProjectDumpRequest(project.id);
     if (!request)
+        return;
+    if (!request->features.worldDump && !request->features.savedScene)
         return;
     if (context.autoDump)
     {
         if (context.lazyRefresh)
             return;
-        if (auto helper = session.lock(); helper && requestBackgroundDump(client, helper, lifetime, *request, notifications, context.dumpMethod))
+        if (auto helper = session.lock(); helper && requestBackgroundDump(client, helper, lifetime, *request, sender, context.dumpMethod))
             return;
     }
-    const luduvo::NotificationSender sender(client, notifications);
-    sender.request(kContextStaleNotification, lsp::MessageType::Info, "Project context for '" + project.name + "' is stale.",
-        {{"Autodump"}, {"Redump manually"}},
-        [client, lifetime, session, provider, notifications, context, projectId = project.id](const JsonRpcMessage& response)
+    std::vector<lsp::MessageActionItem> actions;
+    if (luduvo::selectAllowedDumpMethod(configuredDumpMethod(context.dumpMethod), request->features))
+        actions.push_back({"Autodump"});
+    if (request->features.worldDump)
+        actions.push_back({"Redump manually"});
+    sender.request(kContextStaleNotification, lsp::MessageType::Info, "Project context for '" + project.name + "' is stale.", actions,
+        [client, lifetime, session, provider, sender, context, projectId = project.id](const JsonRpcMessage& response)
         {
             if (lifetime.expired() || !response.result || response.result->is_null())
                 return;
@@ -185,16 +322,23 @@ static void handleStaleProject(Client* client, const std::weak_ptr<int>& lifetim
                 return;
             if (response.result->get<lsp::MessageActionItem>().title == "Autodump")
                 if (auto helper = session.lock();
-                    helper && requestBackgroundDump(client, helper, lifetime, *request, notifications, context.dumpMethod))
+                    helper && requestBackgroundDump(client, helper, lifetime, *request, sender, context.dumpMethod))
                     return;
-            sendManualDumpRequest(client, *request, "Run this command in Luduvo Studio:", kContextRefreshRequiredNotification, true);
+            sendManualDumpRequest(client, *request, "Run this command in Luduvo Studio:", kContextRefreshRequiredNotification, sender, true);
         });
 }
 
 LuduvoPlatform::LuduvoPlatform(const ClientLuduvoConfiguration& configuration, WorkspaceFileResolver* fileResolver, WorkspaceFolder* workspaceFolder)
     : LSPPlatform(fileResolver, workspaceFolder)
     , configuration(configuration)
+    , definitionEnvironments(configuration.definitions.environments)
 {
+    for (const auto& [name, defaults] : ClientLuduvoDefinitionsConfiguration{}.environments)
+    {
+        auto& environment = definitionEnvironments[name];
+        if (!environment.suffixes)
+            environment.suffixes = defaults.suffixes;
+    }
     diagnosticSettings = resolveLuduvoDiagnosticConfiguration(configuration.diagnostics).settings;
     resourceCatalog.configure(configuration);
     bindings.configure(configuration);
@@ -202,24 +346,37 @@ LuduvoPlatform::LuduvoPlatform(const ClientLuduvoConfiguration& configuration, W
         schemas = std::make_unique<luduvo::SchemaService>(*workspaceFolder, configuration, bindings, resourceCatalog);
 }
 
-void LuduvoPlatform::configureContext()
+void LuduvoPlatform::configureContext(luduvo::CaptureFeatures features)
 {
     contextCallbackLifetime.reset();
     contextNotificationSubscription.reset();
     contextProvider.reset();
     contextHelperSession.reset();
+    publishedSchemaRevision.reset();
+    contextWarmup.reset();
+    if (schemas)
+        schemas->usePublishedSchemas(nullptr);
     reportedContextStates.clear();
     if (!configuration.context.enabled || !workspaceFolder || workspaceFolder->rootUri.scheme != "file")
         return;
     contextCallbackLifetime = std::make_shared<int>(0);
 
+    const auto root = findLuduvoProjectRoot(workspaceFolder->rootUri).value_or(workspaceFolder->rootUri);
     contextProvider = std::make_shared<luduvo::ContextProvider>(
-        luduvo::defaultContextStateDirectory(configuration.directories.local, configuration.directories.context), workspaceFolder->rootUri.fsPath());
+        luduvo::defaultContextStateDirectory(configuration.directories.local, configuration.directories.context), root.fsPath(), features);
     contextProvider->updateProjectFiles();
     std::string helperError;
     contextHelperSession = luduvo::acquireContextHelper(configuration, &helperError);
+    if (contextHelperSession && schemas && features.savedScene && features.worldDump && features.liveStudio &&
+        workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("schema.background"))
+    {
+        publishedSchemaRevision = std::make_shared<std::atomic<uint64_t>>(0);
+        schemas->usePublishedSchemas(publishedSchemaRevision);
+        if (workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("schema.background.progress"))
+            contextWarmup = std::make_shared<luduvo::ContextWarmupProgress>(workspaceFolder->client, contextProvider->contextStore().directory());
+    }
     if (!contextHelperSession && !helperError.empty())
-        workspaceFolder->client->log(logging::Level::Warning, "other", "Luduvo context helper is unavailable: " + helperError);
+        sendPassiveNotification(kContextErrorNotification, lsp::MessageType::Warning, "Luduvo context helper is unavailable. " + helperError);
     subscribeContextNotifications();
     updateContextRegistration();
 }
@@ -231,18 +388,19 @@ void LuduvoPlatform::subscribeContextNotifications()
     {
         Client* client = workspaceFolder->client;
         const std::weak_ptr<int> lifetime = contextCallbackLifetime;
-        const ClientLuduvoNotificationConfiguration notificationOverrides = configuration.notifications;
+        const auto sender = notificationSender(client);
         const std::weak_ptr<luduvo::ContextHelperSession> helperSession = contextHelperSession;
         const auto provider = contextProvider;
         const auto context = configuration.context;
+        const auto schemaRevision = publishedSchemaRevision;
+        const std::weak_ptr<luduvo::ContextWarmupProgress> warmup = contextWarmup;
         contextNotificationSubscription = luduvo::subscribeContextUpdates(contextHelperSession, client,
-            [client, lifetime, notificationOverrides, helperSession, provider, context](const luduvo::ContextUpdates& updates)
+            [client, lifetime, sender, helperSession, provider, context, schemaRevision, warmup](const luduvo::ContextUpdates& updates)
             {
                 if (lifetime.expired())
                     return;
                 for (const auto& project : updates.staleProjects)
-                    handleStaleProject(client, lifetime, helperSession, provider, context, notificationOverrides, project);
-                const luduvo::NotificationSender sender(client, notificationOverrides);
+                    handleStaleProject(client, lifetime, helperSession, provider, context, sender, project);
                 for (const auto& update : updates.exports)
                 {
                     const bool failed = !update.error.empty();
@@ -253,23 +411,36 @@ void LuduvoPlatform::subscribeContextNotifications()
                     sender.show(update.notification, failed ? lsp::MessageType::Warning : lsp::MessageType::Info,
                         action + " project type exports for '" + update.projectName + "'.\n" + update.path + (failed ? "\n" + update.error : ""));
                 }
-                if (updates.schemasChanged || !updates.updatedWorlds.empty())
+                if (updates.schemasChanged)
+                    if (const auto progress = warmup.lock())
+                        progress->finishReady();
+                if (updates.schemasChanged || !updates.updatedWorlds.empty() || !updates.updatedProjects.empty() ||
+                    !updates.staleProjects.empty() || !updates.inferredScripts.empty())
+                {
+                    if (schemaRevision)
+                        schemaRevision->fetch_add(1, std::memory_order_relaxed);
                     client->refreshWorkspaceDiagnostics();
+                }
                 for (const auto& project : updates.updatedProjects)
                 {
                     const auto snapshot = provider->contextStore().loadWorld(project.id);
                     std::string message = "Updated project context for '" + project.name + "' from a new world dump.";
                     if (snapshot)
                         message += "\n" + luduvo::describeWorldDumpSource(*snapshot);
+                    if (!provider->captureFeatures().worldDump)
+                    {
+                        sender.show(kContextUpdatedNotification, lsp::MessageType::Info, message);
+                        continue;
+                    }
                     sender.request(kContextUpdatedNotification, lsp::MessageType::Info, message, {{"Redump manually"}},
-                        [client, lifetime, provider, id = project.id](const JsonRpcMessage& response)
+                        [client, lifetime, provider, sender, id = project.id](const JsonRpcMessage& response)
                         {
                             if (lifetime.expired() || !response.result || response.result->is_null())
                                 return;
                             const auto request = provider->createProjectDumpRequest(id, nullptr, true);
                             if (request)
                                 sendManualDumpRequest(
-                                    client, *request, "Run this command in your open Studio session:", kContextRefreshRequiredNotification, true);
+                                    client, *request, "Run this command in your open Studio session:", kContextRefreshRequiredNotification, sender, true);
                         });
                 }
 
@@ -314,55 +485,73 @@ void LuduvoPlatform::updateContextRegistration()
     }
 
     for (const luduvo::ContextClientProject& project : update.startedTracking)
+    {
+        const bool showsProgress = contextWarmup && contextWarmup->start(project);
+        const bool warming = contextWarmup && !showsProgress && !luduvo::loadProjectSchemas(contextProvider->contextStore().directory(), project.id);
         sendPassiveNotification(kContextTrackingStartedNotification, lsp::MessageType::Info,
             "Started tracking Luduvo project context for '" + project.name +
-                "'.\nContext uses the latest save or autosave. Changes still only in Studio memory may be missing.");
+                "'." + (warming ? "\nPreparing the project index in the background." : "") +
+                "\nContext uses the latest save or autosave. Changes still only in Studio memory may be missing.");
+    }
     for (const luduvo::ContextClientProject& project : update.stoppedTracking)
+    {
+        if (contextWarmup)
+            contextWarmup->stop(project.id);
         sendPassiveNotification(
             kContextTrackingStoppedNotification, lsp::MessageType::Info, "Stopped tracking Luduvo project context for '" + project.name + "'.");
+    }
+}
+
+luduvo::NotificationSender LuduvoPlatform::notificationSender(Client* client) const
+{
+    return {client, configuration.notifications, notificationFeatures};
 }
 
 bool LuduvoPlatform::notificationEnabled(std::string_view id) const
 {
-    return luduvo::NotificationSender(workspaceFolder ? workspaceFolder->client : nullptr, configuration.notifications).enabled(id);
+    return notificationSender(workspaceFolder ? workspaceFolder->client : nullptr).enabled(id);
 }
 
 void LuduvoPlatform::sendPassiveNotification(std::string_view id, lsp::MessageType type, const std::string& message) const
 {
     if (!workspaceFolder)
         return;
-    luduvo::NotificationSender(workspaceFolder->client, configuration.notifications).show(id, type, message);
+    notificationSender(workspaceFolder->client).show(id, type, message);
 }
 
 void LuduvoPlatform::showManualDumpRequest(const luduvo::WorldDumpRequest& request, std::string message, std::string_view notificationId) const
 {
     if (!workspaceFolder)
         return;
-    sendManualDumpRequest(workspaceFolder->client, request, std::move(message), notificationId, notificationEnabled(notificationId));
+    sendManualDumpRequest(workspaceFolder->client, request, std::move(message), notificationId, notificationSender(workspaceFolder->client));
 }
 
 bool LuduvoPlatform::startAutomaticDump(const luduvo::WorldDumpRequest& request) const
 {
     if (!workspaceFolder || !contextHelperSession)
         return false;
-    return requestBackgroundDump(workspaceFolder->client, contextHelperSession, contextCallbackLifetime, request, configuration.notifications,
+    return requestBackgroundDump(workspaceFolder->client, contextHelperSession, contextCallbackLifetime, request, notificationSender(workspaceFolder->client),
         configuration.context.dumpMethod);
 }
 
 static bool startAutomaticDump(Client* client, const std::shared_ptr<luduvo::ContextHelperSession>& session, const std::weak_ptr<int>& lifetime,
-    const luduvo::WorldDumpRequest& request, const ClientLuduvoNotificationConfiguration& notifications)
+    const luduvo::WorldDumpRequest& request, const luduvo::NotificationSender& sender)
 {
-    const luduvo::NotificationSender sender(client, notifications);
-    const bool showFailure = sender.enabled(kAutoDumpFailedNotification);
     const luduvo::AutomaticWorldDumpRequestStatus status = luduvo::requestAutomaticWorldDump(session, request,
-        [client, lifetime, request, showFailure](const luduvo::AutomaticWorldDumpResult& result)
+        [client, lifetime, request, sender](const luduvo::AutomaticWorldDumpResult& result)
         {
             if (result.success || lifetime.expired())
                 return;
-            sendManualDumpRequest(client, request,
-                "Project context for '" + request.projectName + "' is stale. Automatic refresh failed: " + result.error +
-                    "\nOpen that project in Luduvo Studio and run this command instead:",
-                kAutoDumpFailedNotification, showFailure);
+            const auto message = "Project context for '" + request.projectName + "' is stale. Automatic refresh failed: " + result.error;
+            if (request.features.worldDump)
+            {
+                auto manual = request;
+                manual.method = luduvo::DumpMethod::Studio;
+                sendManualDumpRequest(client, manual, message + "\nOpen that project in Luduvo Studio and run this command instead:",
+                    kAutoDumpFailedNotification, sender);
+            }
+            else
+                sender.show(kAutoDumpFailedNotification, lsp::MessageType::Warning, message);
         });
     if (status == luduvo::AutomaticWorldDumpRequestStatus::AlreadyRunning)
     {
@@ -394,7 +583,7 @@ void LuduvoPlatform::reportConfigurationWarnings(std::string_view area, const st
     for (const std::string& warning : newWarnings)
         message += "\n- " + warning;
 
-    luduvo::NotificationSender(workspaceFolder->client, configuration.notifications)
+    notificationSender(workspaceFolder->client)
         .request("configuration.invalid", lsp::MessageType::Warning, message, {{"Open Luduvo Settings"}},
             [client = workspaceFolder->client](const JsonRpcMessage& response)
             {
@@ -414,6 +603,8 @@ std::vector<LuduvoResolvedResourceBinding> LuduvoPlatform::resolveResourceBindin
     result.erase(std::remove_if(result.begin(), result.end(),
                      [&](const LuduvoResolvedResourceBinding& binding)
                      {
+                         if (binding.kind == "event-table" && !apiProfile.eventTables)
+                             return true;
                          const LuduvoResourceGroup* group = resourceCatalog.group(binding.kind);
                          if (!group)
                          {
@@ -429,17 +620,75 @@ std::vector<LuduvoResolvedResourceBinding> LuduvoPlatform::resolveResourceBindin
 
 const char* LuduvoPlatform::getBuiltinDocumentation() const
 {
-    return LUDUVO_DOCUMENTATION;
+    const auto& config = workspaceFolder ? workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform
+                                         : ClientPlatformConfiguration{};
+    if (!config.featureEnabled("documentation.luduvo"))
+        return nullptr;
+    const auto family = apiProfile.family;
+    const LuduvoDocumentationCatalog* forced = nullptr;
+    const LuduvoDocumentationCatalog* compatible = nullptr;
+    const LuduvoDocumentationCatalog* oldestLegacy = nullptr;
+    for (const auto& catalog : LUDUVO_DOCUMENTATION_CATALOGS)
+    {
+        const auto flag = config.features.categories.find("documentation.luduvo." + std::to_string(catalog.level));
+        if (flag != config.features.categories.end())
+        {
+            if (!flag->second)
+                continue;
+            if (!forced || catalog.level > forced->level)
+                forced = &catalog;
+        }
+
+        const auto catalogFamily = luduvoApiProfileFor(catalog.level).family;
+        if (family && family != catalogFamily)
+            continue;
+        if ((!selectedDefinitionLevel || catalog.level <= selectedDefinitionLevel) && (!compatible || catalog.level > compatible->level))
+            compatible = &catalog;
+        if (catalogFamily == LuduvoDefinitionFamily::Legacy && (!oldestLegacy || catalog.level < oldestLegacy->level))
+            oldestLegacy = &catalog;
+    }
+    if (forced)
+        return forced->documentation;
+    if (compatible)
+        return compatible->documentation;
+    if (oldestLegacy && family == LuduvoDefinitionFamily::Legacy)
+        return oldestLegacy->documentation;
+    return nullptr;
 }
 
-static PlatformDefinitionEnvironment definitionEnvironment(const char* environmentName, const char* packageName, LuduvoDefinitionKind kind,
-    const ClientLuduvoConfiguration& configuration, std::string_view embeddedDefinitions)
+void LuduvoPlatform::addRequireAliases(Luau::Config& config) const
 {
-    PlatformDefinitionEnvironment environment{environmentName, packageName};
+    if (!workspaceFolder || workspaceFolder->isNullWorkspace() || workspaceFolder->rootUri.scheme != "file")
+        return;
+
+    const auto root = workspaceFolder->rootUri;
+    const auto add = [&](const char* name, const Uri& directory)
+    {
+        if (!config.aliases.find(name) && directory.isDirectory())
+            config.setAlias(name, directory.fsPath(), root.fsPath());
+    };
+    add("scripts", findLuduvoProjectRoot(root).value_or(root).resolvePath("scripts"));
+    if (config.aliases.find("luduvo") || apiProfile.family == LuduvoDefinitionFamily::Legacy)
+        return;
+    if (definitionEnvironmentsActive)
+    {
+        const auto server = workspaceFolder->frontend.getEnvironmentScope(kServerEnvironment);
+        if (server->lookupType("Instance") && !server->lookupType("Entity"))
+            return;
+    }
+    if (const auto content = resolveActiveLuduvoContent(configuration))
+        add("luduvo", Uri::file(content->versionRoot).resolvePath("stdlib"));
+}
+
+static PlatformDefinitionEnvironment definitionEnvironment(std::string environmentName, std::string packageName, LuduvoDefinitionKind kind,
+    const ClientLuduvoConfiguration& configuration, std::string_view embeddedDefinitions, uint32_t apiLevel,
+    std::string_view projectDirectory, std::string_view workspaceDirectory)
+{
+    PlatformDefinitionEnvironment environment{std::move(environmentName), std::move(packageName)};
     // Luduvo's official global type files declare table aliases with plain `type`
     // rather than `export type`, but those aliases are still part of the scripting API.
     environment.exposePrivateTypes = configuration.definitions.exposePrivateTypes;
-    for (auto& candidate : resolveLuduvoDefinitionCandidates(kind, configuration, embeddedDefinitions))
+    for (auto& candidate : resolveLuduvoDefinitionCandidates(kind, configuration, embeddedDefinitions, apiLevel, projectDirectory, workspaceDirectory))
     {
         environment.candidates.push_back({std::move(candidate.label), std::move(candidate.sourceUri), std::move(candidate.source),
             std::move(candidate.error), candidate.notifyOnFailure});
@@ -447,18 +696,52 @@ static PlatformDefinitionEnvironment definitionEnvironment(const char* environme
     return environment;
 }
 
+// Disambiguate API 58 wildcard-pair overloads from component handle overloads.
+static void refineWorldQueryOverloads(const Luau::ScopePtr& scope, Luau::TypeId trueType)
+{
+    const auto world = scope->bindings.find(Luau::AstName("World"));
+    if (world == scope->bindings.end() || !getLuduvoSymbolIdentity(world->second.documentationSymbol))
+        return;
+    const auto intersection = Luau::get<Luau::IntersectionType>(Luau::follow(world->second.typeId));
+    if (!intersection)
+        return;
+    for (const auto part : intersection->parts)
+    {
+        const auto table = Luau::get<Luau::TableType>(Luau::follow(part));
+        if (!table)
+            continue;
+        const auto query = table->props.find("Query");
+        if (query == table->props.end() || !query->second.readTy)
+            continue;
+        const auto overloads = Luau::get<Luau::IntersectionType>(Luau::follow(*query->second.readTy));
+        if (!overloads)
+            continue;
+        for (const auto overload : overloads->parts)
+        {
+            const auto signature = Luau::get<Luau::FunctionType>(Luau::follow(overload));
+            const auto first = signature ? Luau::first(signature->argTypes) : std::nullopt;
+            auto parameter = first ? Luau::getMutable<Luau::TableType>(Luau::follow(*first)) : nullptr;
+            if (parameter && !parameter->name && parameter->props.count("_any"))
+                parameter->props.emplace("_pair", Luau::Property::readonly(trueType));
+        }
+    }
+}
+
 void LuduvoPlatform::mutateRegisteredDefinitions(Luau::GlobalTypes& globals, std::optional<nlohmann::json>, const Luau::ScopePtr& scope)
 {
     // Definition loading calls this for both global arenas. The scoped definitions belong to the main frontend.
     if (workspaceFolder && &globals == &workspaceFolder->frontend.globals)
     {
-        const auto& metadata = workspaceFolder->client->documentationMetadata;
+        if (apiProfile.supports(LuduvoApiFeature::Modern) &&
+            workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("definitions.luduvo.queryOverloads"))
+            refineWorldQueryOverloads(scope, workspaceFolder->frontend.builtinTypes->trueType);
+
         const auto deprecated = [&](const std::optional<std::string>& symbol)
         {
             if (!getLuduvoSymbolIdentity(symbol))
                 return false;
-            const auto found = metadata.find(*symbol);
-            return found != metadata.end() && found->second.deprecated;
+            const auto* metadata = workspaceFolder->documentationMetadataForSymbol(*symbol);
+            return metadata && metadata->deprecated;
         };
         Luau::DenseHashSet<Luau::TypeId> visited;
         const auto markMembers = [&](const auto& self, Luau::TypeId type) -> void
@@ -502,13 +785,84 @@ void LuduvoPlatform::mutateRegisteredDefinitions(Luau::GlobalTypes& globals, std
     }
 }
 
+static const LuduvoDeclarationSnapshot* bundledDeclarationsFor(uint32_t level, std::optional<LuduvoDefinitionFamily> family)
+{
+    const LuduvoDeclarationSnapshot* compatible = nullptr;
+    const LuduvoDeclarationSnapshot* oldestLegacy = nullptr;
+    for (const auto& snapshot : LUDUVO_DECLARATION_SNAPSHOTS)
+    {
+        const auto snapshotFamily = luduvoApiProfileFor(snapshot.level).family;
+        if (family && family != snapshotFamily)
+            continue;
+        if ((!level || snapshot.level <= level) && (!compatible || snapshot.level > compatible->level))
+            compatible = &snapshot;
+        if (snapshotFamily == LuduvoDefinitionFamily::Legacy && (!oldestLegacy || snapshot.level < oldestLegacy->level))
+            oldestLegacy = &snapshot;
+    }
+    return compatible ? compatible : oldestLegacy;
+}
+
 std::vector<PlatformDefinitionEnvironment> LuduvoPlatform::getDefinitionEnvironments() const
 {
+    const auto projectDirectory = workspaceFolder && workspaceFolder->rootUri.scheme == "file" && !workspaceFolder->isNullWorkspace()
+                                      ? findLuduvoProjectRoot(workspaceFolder->rootUri).value_or(workspaceFolder->rootUri).fsPath()
+                                      : std::string{};
+    const auto saved = projectDirectory.empty() ? std::nullopt : findSavedLuduvoApiLevel(configuration, projectDirectory);
+    const uint32_t overrideLevel = configuration.definitions.scriptApiLevel;
+    const uint32_t effective = overrideLevel ? overrideLevel : saved.value_or(0);
+    selectedDefinitionLevel = effective;
+    apiProfile = luduvoApiProfileFor(effective);
+    if (effective && workspaceFolder)
+    {
+        const std::string origin = overrideLevel ? "configured override" : "saved project context";
+        const std::string level = "Luduvo script API level " + std::to_string(effective) + " (" + origin + ")";
+        workspaceFolder->client->log(logging::Level::Info, "workspace.definitions", level);
+    }
+
+    const auto workspaceDirectory = workspaceFolder && workspaceFolder->rootUri.scheme == "file" && !workspaceFolder->isNullWorkspace()
+                                        ? workspaceFolder->rootUri.fsPath()
+                                        : std::string{};
+    const auto bundled = bundledDeclarationsFor(effective, apiProfile.family);
+    const std::string_view serverDefinitions = bundled ? bundled->server : "";
+    const std::string_view clientDefinitions = bundled ? bundled->client : "";
+    const std::string_view pluginDefinitions = bundled && bundled->plugin ? bundled->plugin : "";
     std::vector<PlatformDefinitionEnvironment> environments;
-    environments.push_back(
-        definitionEnvironment(kServerEnvironment, "@luduvo/server", LuduvoDefinitionKind::Server, configuration, LUDUVO_SERVER_DEFINITIONS));
-    environments.push_back(
-        definitionEnvironment(kClientEnvironment, "@luduvo/client", LuduvoDefinitionKind::Client, configuration, LUDUVO_CLIENT_DEFINITIONS));
+    environments.push_back(definitionEnvironment(
+        kServerEnvironment, "@luduvo/server", LuduvoDefinitionKind::Server, configuration, serverDefinitions, effective, projectDirectory, workspaceDirectory));
+    environments.push_back(definitionEnvironment(
+        kClientEnvironment, "@luduvo/client", LuduvoDefinitionKind::Client, configuration, clientDefinitions, effective, projectDirectory, workspaceDirectory));
+    auto plugin = environments.front();
+    plugin.environmentName = kPluginEnvironment;
+    PlatformDefinitionEnvironment overlay{kPluginEnvironment, "@luduvo/plugin"};
+    overlay.exposePrivateTypes = plugin.exposePrivateTypes;
+    for (auto& candidate : resolveLuduvoPluginDefinitionCandidates(
+             configuration, pluginDefinitions, effective, projectDirectory, workspaceDirectory))
+        overlay.candidates.push_back({std::move(candidate.label), std::move(candidate.sourceUri), std::move(candidate.source),
+            std::move(candidate.error), candidate.notifyOnFailure});
+    plugin.overlays.push_back(std::move(overlay));
+    environments.push_back(std::move(plugin));
+
+    for (const auto& [name, custom] : definitionEnvironments)
+    {
+        if (isBuiltinDefinitionEnvironment(name))
+            continue;
+        const bool client = custom.base == LuduvoScriptSide::Client;
+        auto environment = definitionEnvironment(definitionEnvironmentId(name), "@luduvo/custom/" + name,
+            client ? LuduvoDefinitionKind::Client : LuduvoDefinitionKind::Server, configuration,
+            client ? clientDefinitions : serverDefinitions, effective, projectDirectory, workspaceDirectory);
+        if (!custom.file.empty())
+        {
+            const auto file = std::filesystem::u8path(resolvePath(custom.file));
+            const auto path = (std::filesystem::u8path(workspaceDirectory) / file).lexically_normal().generic_u8string();
+            auto source = Luau::FileUtils::readFile(path);
+            std::optional<std::string> error;
+            if (!source)
+                error = "could not read " + path;
+            environment.candidates.insert(environment.candidates.begin(),
+                PlatformDefinitionCandidate{"configured Luduvo environment '" + name + "'", Uri::file(path), std::move(source), std::move(error), true});
+        }
+        environments.push_back(std::move(environment));
+    }
     return environments;
 }
 
@@ -561,7 +915,8 @@ void LuduvoPlatform::reportDefinitionLoadWarnings(Client* client, const std::vec
     for (const std::string& warning : warnings)
         message += "\n" + warning;
 
-    luduvo::NotificationSender(client, configuration.notifications)
+    const auto& features = client->getConfiguration(workspaceFolder ? workspaceFolder->rootUri : Uri{}).platform.features;
+    luduvo::NotificationSender(client, configuration.notifications, features)
         .request("definitions.fallback", lsp::MessageType::Warning, message, {{"Open Luduvo Settings"}},
             [client](const JsonRpcMessage& response)
             {
@@ -574,35 +929,85 @@ void LuduvoPlatform::reportDefinitionLoadWarnings(Client* client, const std::vec
             });
 }
 
+const std::string* LuduvoPlatform::matchDefinitionEnvironment(std::string_view filename) const
+{
+    const std::string* match = nullptr;
+    size_t longestMatch = 0;
+    for (const auto& [name, environment] : definitionEnvironments)
+    {
+        if (!environment.suffixes)
+            continue;
+        for (const auto& suffix : *environment.suffixes)
+        {
+            const bool preferCustom = match && isBuiltinDefinitionEnvironment(*match) && !isBuiltinDefinitionEnvironment(name);
+            if ((suffix.size() > longestMatch || (suffix.size() == longestMatch && preferCustom)) && endsWith(filename, toLower(suffix)))
+            {
+                longestMatch = suffix.size();
+                match = &name;
+            }
+        }
+    }
+    return match;
+}
+
 std::optional<std::string> LuduvoPlatform::getEnvironmentForModule(const Luau::ModuleName& moduleName) const
 {
     if (!definitionEnvironmentsActive)
         return std::nullopt;
-
-    if (!fileResolver)
-        return configuration.definitions.defaultScriptSide == LuduvoScriptSide::Client ? kClientEnvironment : kServerEnvironment;
-
-    const auto side = scriptSideFromPath(toLower(fileResolver->getUri(moduleName).filename()));
-    if (side == ScriptSide::Client)
-        return kClientEnvironment;
-    if (side == ScriptSide::Server)
-        return kServerEnvironment;
-
-    return configuration.definitions.defaultScriptSide == LuduvoScriptSide::Client ? kClientEnvironment : kServerEnvironment;
+    if (fileResolver)
+    {
+        const auto uri = fileResolver->getUri(moduleName);
+        const auto filename = toLower(uri.filename());
+        if (const auto* name = matchDefinitionEnvironment(filename))
+            return definitionEnvironmentId(*name);
+        if (uri.scheme == "file" && (filename == "init.lua" || filename == "init.luau"))
+        {
+            const auto file = std::filesystem::u8path(uri.fsPath());
+            if (toLower(file.parent_path().parent_path().filename().u8string()) == "plugins")
+                return kPluginEnvironment;
+        }
+    }
+    const auto fallback = defaultDefinitionEnvironment(configuration.definitions);
+    return definitionEnvironments.count(std::string(fallback)) ? definitionEnvironmentId(fallback) : kServerEnvironment;
 }
 
 void LuduvoPlatform::setupWithConfiguration(const ClientConfiguration& config)
 {
-    const bool defaultChanged = configuration.definitions.defaultScriptSide != config.platform.luduvo.definitions.defaultScriptSide;
-    const bool contextChanged = !contextProvider || json(configuration.context) != json(config.platform.luduvo.context) ||
-                                json(configuration.directories) != json(config.platform.luduvo.directories);
-    const bool notificationsChanged = configuration.notifications != config.platform.luduvo.notifications;
-    configuration = config.platform.luduvo;
+    auto selected = config.platform.luduvo;
+    selected.context.enabled &= config.platform.featureEnabled("context");
+    selected.context.autoDump &= config.platform.featureEnabled("context.refresh.automatic");
+    const auto captureFeatures = luduvo::resolveCaptureFeatures(config.platform);
+    const bool providersChanged = contextProvider && contextProvider->captureFeatures() != captureFeatures;
+    const bool defaultChanged = defaultDefinitionEnvironment(configuration.definitions) != defaultDefinitionEnvironment(selected.definitions);
+    const bool contextChanged = !contextProvider || providersChanged || json(configuration.context) != json(selected.context) ||
+                                json(configuration.directories) != json(selected.directories);
+    const bool previousHandleTyping = notificationFeatures.resolve("schema.handles", true) && notificationFeatures.resolve("schema.handles.typing", true);
+    const bool nextHandleTyping = config.platform.featureEnabled("schema.handles") && config.platform.featureEnabled("schema.handles.typing");
+    const bool typingChanged =
+        defaultChanged || providersChanged || configuration.context.enabled != selected.context.enabled || previousHandleTyping != nextHandleTyping;
+    const bool notificationsChanged = configuration.notifications != selected.notifications || notificationFeatures != config.platform.features;
+    notificationFeatures = config.platform.features;
+    configuration = std::move(selected);
     if (schemas)
     {
-        schemas->configure(configuration);
+        schemas->configure(configuration, apiProfile);
         workspaceFolder->frontend.prepareModuleScope = [this](const Luau::ModuleName& name, const Luau::ScopePtr& scope, bool)
         {
+            if (const auto environment = getEnvironmentForModule(name); apiProfile.supports(LuduvoApiFeature::Modern) && environment &&
+                environment->compare(0, 13, "LuduvoCustom:") != 0 &&
+                scope->lookupType("Entity") && !scope->lookupType("Instance"))
+            {
+                const auto uri = fileResolver->getUri(name);
+                const auto filename = toLower(uri.filename());
+                if (*environment == kPluginEnvironment || !matchDefinitionEnvironment(filename) || isAutorunScriptPath(uri.fsPath()))
+                {
+                    const auto nil = workspaceFolder->frontend.builtinTypes->nilType;
+                    if (scope->lookup(Luau::AstName("self")))
+                        scope->bindings.insert_or_assign(Luau::Symbol(Luau::AstName("self")), Luau::Binding{nil, {}, false, {}, std::nullopt});
+                    if (scope->lookup(Luau::AstName("handles")))
+                        scope->bindings.insert_or_assign(Luau::Symbol(Luau::AstName("handles")), Luau::Binding{nil, {}, false, {}, std::nullopt});
+                }
+            }
             schemas->bind(name, scope);
         };
     }
@@ -612,18 +1017,25 @@ void LuduvoPlatform::setupWithConfiguration(const ClientConfiguration& config)
                 workspaceFolder->client->setNotificationSuppressed(id, false);
     const LuduvoDiagnosticConfigurationResult diagnosticConfiguration = resolveLuduvoDiagnosticConfiguration(configuration.diagnostics);
     diagnosticSettings = diagnosticConfiguration.settings;
+    for (const auto& rule : luduvo::diagnostics::rules)
+        if (!apiProfile.supports(rule.metadata.api) ||
+            !config.platform.featureEnabled("luduvo.diagnostics." + std::string(rule.metadata.id), rule.metadata.enabledByDefault))
+            diagnosticSettings.categories.insert_or_assign(std::string(rule.metadata.id), LuduvoDiagnosticRuleLevel::Off);
     resourceCatalog.configure(configuration);
-    bindings.configure(configuration);
+    bindings.configure(configuration, apiProfile);
     if (contextChanged)
-        configureContext();
+        configureContext(captureFeatures);
     else if (notificationsChanged)
         subscribeContextNotifications();
     reportedConfigurationWarnings.clear();
     reportConfigurationWarnings("diagnostics", diagnosticConfiguration.warnings);
+    const auto fallback = defaultDefinitionEnvironment(configuration.definitions);
+    if (!definitionEnvironments.count(std::string(fallback)))
+        reportConfigurationWarnings("definitions", {"Unknown default declaration environment '" + std::string(fallback) + "'. Using 'server'."});
     reportConfigurationWarnings("binding or resource", resourceCatalog.configurationWarnings());
     reportConfigurationWarnings("binding or resource", bindings.configurationWarnings());
 
-    if (defaultChanged && workspaceFolder)
+    if (typingChanged && workspaceFolder)
     {
         std::vector<Luau::ModuleName> modules;
         modules.reserve(workspaceFolder->frontend.sourceNodes.size());
@@ -659,7 +1071,9 @@ static lsp::CodeAction contextCodeAction(std::string title, const lsp::DocumentU
 
 void LuduvoPlatform::handleCodeAction(const lsp::CodeActionParams& params, std::vector<lsp::CodeAction>& items)
 {
-    if (schemas && configuration.context.enabled && params.context.wants(lsp::CodeActionKind::RefactorRewrite))
+    const auto config = workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform;
+    if (schemas && configuration.context.enabled && config.featureEnabled("codeActions.platform.luduvo.removeGeneratedTypes") &&
+        config.featureEnabled("commands.platform.luduvo.removeGeneratedTypes") && params.context.wants(lsp::CodeActionKind::RefactorRewrite))
     {
         for (const auto& family : std::vector<std::pair<std::string, std::vector<std::string>>>{
                  {"all generated", {"handle", "event-table"}}, {"handle", {"handle"}}, {"event-table", {"event-table"}}})
@@ -678,7 +1092,8 @@ void LuduvoPlatform::handleCodeAction(const lsp::CodeActionParams& params, std::
             }
     }
     if (!configuration.context.enabled || !params.context.wants(lsp::CodeActionKind::QuickFix) || !contextProvider ||
-        params.context.diagnostics.empty())
+        params.context.diagnostics.empty() || !config.featureEnabled("codeActions.platform.luduvo.resolveProjectContext") ||
+        !config.featureEnabled("commands.platform.luduvo.resolveProjectContext"))
         return;
     const auto document = fileResolver->getTextDocument(params.textDocument.uri);
     if (!document)
@@ -750,7 +1165,7 @@ void LuduvoPlatform::notifyContextState(const lsp::DocumentUri& uri, bool force)
                 actions.push_back({title});
                 choices.emplace_back(std::move(title), candidate.project.id);
             }
-            luduvo::NotificationSender(workspaceFolder->client, configuration.notifications)
+            notificationSender(workspaceFolder->client)
                 .request(kContextSelectionRequiredNotification, lsp::MessageType::Info,
                     "This script belongs to more than one captured Luduvo project. Choose the project context to use.", actions,
                     [provider = std::weak_ptr<luduvo::ContextProvider>(contextProvider), scriptPath = uri.fsPath(), choices = std::move(choices)](
@@ -771,7 +1186,7 @@ void LuduvoPlatform::notifyContextState(const lsp::DocumentUri& uri, bool force)
         }
         else
         {
-            luduvo::NotificationSender(workspaceFolder->client, configuration.notifications)
+            notificationSender(workspaceFolder->client)
                 .request(kContextSelectionRequiredNotification, lsp::MessageType::Info,
                     "This script belongs to " + std::to_string(candidates.size()) +
                         " captured Luduvo projects. Use Choose Luduvo Project Context to select one.",
@@ -794,7 +1209,9 @@ void LuduvoPlatform::notifyContextState(const lsp::DocumentUri& uri, bool force)
         return;
     }
 
-    std::string catalogError;
+    const auto capture = contextProvider->captureFeatures();
+    if (!capture.savedScene && !capture.worldDump)
+        return;
     const std::string state = uri.toString() + ":stale:" + project.id + ":" + std::to_string(project.worldGeneration) + ":" + project.staleReason;
     if (!force && !reportedContextStates.insert(state).second)
         return;
@@ -807,8 +1224,12 @@ void LuduvoPlatform::notifyContextState(const lsp::DocumentUri& uri, bool force)
     }
     if (configuration.context.autoDump && startAutomaticDump(*request))
         return;
-    showManualDumpRequest(*request,
-        "Luduvo project context for '" + project.name + "' is stale. Run this command in Luduvo Studio:", kContextRefreshRequiredNotification);
+    if (capture.worldDump)
+        showManualDumpRequest(*request,
+            "Luduvo project context for '" + project.name + "' is stale. Run this command in Luduvo Studio:", kContextRefreshRequiredNotification);
+    else
+        sendPassiveNotification(kContextRefreshRequiredNotification, lsp::MessageType::Warning,
+            "Luduvo project context for '" + project.name + "' is stale. Refresh project context to read the saved scene.");
 }
 
 void LuduvoPlatform::onDidOpenTextDocument(const lsp::DocumentUri& uri)
@@ -833,7 +1254,7 @@ void LuduvoPlatform::onDidCloseTextDocument(const lsp::DocumentUri& uri)
 
 void LuduvoPlatform::onDidChangeTextDocument(const lsp::DocumentUri& uri)
 {
-    if (schemas)
+    if (schemas && !publishedSchemaRevision)
         schemas->synchronize(fileResolver->getModuleName(uri));
 }
 
@@ -849,6 +1270,16 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
     constexpr std::string_view prefix = "luduvo.";
     if (command.compare(0, prefix.size(), prefix) != 0)
         return std::nullopt;
+    if (workspaceFolder &&
+        !workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled("commands.platform." + std::string(command)))
+        return json{{"success", false}, {"error", "This Luduvo command is disabled for the workspace"}};
+    const auto contextCommandEnabled = [&](std::string_view name)
+    {
+        return !workspaceFolder || workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform.featureEnabled(
+                                       "commands.context." + std::string(name));
+    };
+    const std::optional<json> commandDisabled{
+        json{{"success", false}, {"error", "This Luduvo context command is disabled for the workspace"}}};
     if (!configuration.context.enabled)
         return json{{"enabled", false}, {"error", "Luduvo context integration is disabled"}};
     if (!contextProvider)
@@ -897,6 +1328,8 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
 
     if (command == "luduvo.contextHelperStatus")
     {
+        if (!contextCommandEnabled("status"))
+            return commandDisabled;
         std::string error;
         const auto status = contextProvider->contextStore().status(&error);
         if (!status)
@@ -910,6 +1343,8 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
 
     if (command == "luduvo.addProjectContext")
     {
+        if (!contextCommandEnabled("update.project"))
+            return commandDisabled;
         if (arguments.empty() || !arguments.front().is_object())
             return json{{"success", false}, {"error", "The command requires a project directory"}};
         const auto directory = arguments.front().find("directory");
@@ -922,7 +1357,13 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
     if (command == "luduvo.inspectProjectContext")
     {
         if (const auto scriptPath = commandScriptPath(arguments))
+        {
+            if (!contextCommandEnabled("inspect.script"))
+                return commandDisabled;
             return contextProvider->inspect(*scriptPath);
+        }
+        if (!contextCommandEnabled("inspect.overview"))
+            return commandDisabled;
         std::string error;
         const auto overview = contextProvider->contextStore().overview(&error);
         if (!overview)
@@ -938,6 +1379,9 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
             return json{{"success", false}, {"error", "The command requires a context subject"}};
         const json& argument = arguments.front();
         const std::string kind = argument.value("kind", "");
+        const std::string operation = command == "luduvo.cleanProjectContext" ? "clean." : "forget.";
+        if (!contextCommandEnabled(operation + (kind.empty() ? "overview" : kind)))
+            return commandDisabled;
         const std::vector<std::string> selectors = argument.value("selectors", std::vector<std::string>{});
         const bool all = argument.value("all", false);
         const luduvo::ContextStoreResult result = command == "luduvo.cleanProjectContext"
@@ -975,22 +1419,31 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
         if (!request)
             return json{{"success", false}, {"error", error}};
         const auto setting = configuration.context.dumpMethod;
-        if (setting == "auto" && !configuration.context.autoDump)
+        const auto sender = notificationSender(workspaceFolder->client);
+        const auto method = luduvo::selectAllowedDumpMethod(configuredDumpMethod(setting), request->features);
+        if (!method)
+            return json{{"success", false}, {"error", "The selected context capture provider is disabled"}};
+        if ((setting == "auto" && !configuration.context.autoDump && request->features.worldDump) ||
+            (*method == luduvo::DumpMethod::Studio && !sender.available(kContextRefreshRequiredNotification)))
             return json{{"success", true}, {"command", request->command}, {"outputPath", request->outputPath}, {"projectId", request->projectId}};
         const auto lifetime = std::weak_ptr<int>(contextCallbackLifetime);
         const auto helper = std::weak_ptr<luduvo::ContextHelperSession>(contextHelperSession);
         auto* client = workspaceFolder->client;
-        const auto notifications = configuration.notifications;
         const auto local = luduvo::defaultLuduvoLocalDirectory(configuration.directories.local);
         const auto state = contextProvider->contextStore().directory();
-        chooseDumpMethod(client, contextHelperSession, lifetime, *request, notifications, setting, true,
-            [client, lifetime, helper, notifications, request = *request, local, state](luduvo::DumpMethod method)
+        const bool scheduled = chooseDumpMethod(client, contextHelperSession, lifetime, *request, sender, setting, true,
+            [client, lifetime, helper, sender, request = *request, local, state](luduvo::DumpMethod method)
             {
-                const luduvo::NotificationSender sender(client, notifications);
-                auto selected = request;
+                            auto selected = request;
                 selected.method = method;
                 if (method == luduvo::DumpMethod::SavedScene)
                 {
+                    if (!sender.available(kContextRefreshRequiredNotification))
+                    {
+                        if (auto session = helper.lock())
+                            return ::startAutomaticDump(client, session, lifetime, selected, sender);
+                        return false;
+                    }
                     if (const auto source = luduvo::selectWorldDumpSource(request.projectDirectory))
                     {
                         selected.outputPath += ".scene.json";
@@ -1010,8 +1463,8 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
                             "Run now, or run the command below in a terminal. Import an external capture with luduvo-lsp context update dump " +
                                 quoteDumpCommandArgument(selected.outputPath) + " --project-directory " +
                                 quoteDumpCommandArgument(request.projectDirectory) + " --state-directory " + quoteDumpCommandArgument(state) + ".",
-                            kContextRefreshRequiredNotification, sender.enabled(kContextRefreshRequiredNotification),
-                            [client, lifetime, helper, notifications, request, method]
+                            kContextRefreshRequiredNotification, sender, false,
+                            [client, lifetime, helper, sender, request, method]
                             {
                                 if (lifetime.expired())
                                     return;
@@ -1019,21 +1472,24 @@ std::optional<json> LuduvoPlatform::handleWorkspaceCommand(std::string_view comm
                                 {
                                     auto run = request;
                                     run.method = method;
-                                    if (::startAutomaticDump(client, session, lifetime, run, notifications))
+                                    if (::startAutomaticDump(client, session, lifetime, run, sender))
                                         return;
                                 }
-                                client->sendWindowMessage(lsp::MessageType::Warning, "The context helper could not start the dump.");
+                                sender.show(kContextErrorNotification, lsp::MessageType::Warning, "The context helper could not start the dump.");
                             });
                         return true;
                     }
+                    sender.show(kContextErrorNotification, lsp::MessageType::Warning, "Could not locate a saved scene to capture.");
+                    return false;
                 }
                 else if (method == luduvo::DumpMethod::Auto)
-                    if (auto session = helper.lock(); session && ::startAutomaticDump(client, session, lifetime, selected, notifications))
+                    if (auto session = helper.lock(); session && ::startAutomaticDump(client, session, lifetime, selected, sender))
                         return true;
-                sendManualDumpRequest(client, request, "Run this command in Luduvo Studio:", kContextRefreshRequiredNotification,
-                    sender.enabled(kContextRefreshRequiredNotification));
+                sendManualDumpRequest(client, request, "Run this command in Luduvo Studio:", kContextRefreshRequiredNotification, sender);
                 return true;
             });
+        if (!scheduled)
+            return json{{"success", false}, {"error", "Could not start the selected context capture"}};
         return json{{"success", true}, {"automatic", true}, {"projectId", request->projectId}};
     }
     return std::nullopt;
@@ -1066,7 +1522,7 @@ bool LuduvoPlatform::diagnosticsRequireFullTypeGraphs() const
 
 std::vector<PlatformDiagnostic> LuduvoPlatform::collectDiagnostics(const PlatformDiagnosticContext& context)
 {
-    return collectLuduvoPlatformDiagnostics(diagnosticSettings, context);
+    return collectLuduvoPlatformDiagnostics(diagnosticSettings, context, schemas ? schemas->indexedProject(context.uri.fsPath()) : nullptr);
 }
 
 std::vector<PlatformLintRuleCompletion> LuduvoPlatform::getLintRuleCompletions() const

@@ -65,13 +65,14 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
 
     def add(name: str, owner: str | None, kind: str, type_text: str, access: str | None = None) -> None:
         comments = _comments(pending)
+        prose = "\n".join(part for part in comments.prose if part)
         records.append(
             {
                 "name": name,
                 "owner": owner,
                 "kind": kind,
                 "type": type_text.rstrip(","),
-                "documentation": "\n".join(part for part in comments.prose if part),
+                "documentation": prose,
                 "directives": sorted(comments.directives),
                 "read_only": access == "read" or "read-only" in comments.directives,
                 "write_scope": comments.write_scope,
@@ -80,6 +81,8 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
                 "learn_more_link": None,
             }
         )
+        if prose:
+            records[-1]["documentation_sources"] = {"documentation": "declaration"}
         if access == "write":
             records[-1]["accessor"] = "write"
         pending.clear()
@@ -166,10 +169,10 @@ def parse_declarations(source: str, surface: str) -> list[dict]:
     return records
 
 
-def merge_surfaces(server: list[dict], client: list[dict]) -> list[dict]:
+def merge_surfaces(*surface_records: list[dict]) -> list[dict]:
     """Merge equivalent declarations while retaining per-surface symbols."""
     merged: dict[tuple, dict] = {}
-    for record in [*server, *client]:
+    for record in (record for surface in surface_records for record in surface):
         # Surface records may share a symbol path while differing in access,
         # scope, type, or documentation. Only collapse records whose metadata
         # is genuinely interchangeable; otherwise each documentation symbol
@@ -208,6 +211,8 @@ def merge_surfaces(server: list[dict], client: list[dict]) -> list[dict]:
             record["scope"] = "server"
         elif "client-only" in directives or surfaces == {"client"}:
             record["scope"] = "client"
+        elif surfaces == {"plugin"}:
+            record["scope"] = "plugin"
         else:
             record["scope"] = "shared"
     return sorted(merged.values(), key=lambda row: (row["owner"] or "", row["name"], row["kind"]))

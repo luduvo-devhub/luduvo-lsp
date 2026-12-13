@@ -197,6 +197,9 @@ std::string requireGraphToJson(const RequireGraph& requireGraph, const Luau::Fil
 
 lsp::RequireGraphResult WorkspaceFolder::requireGraph(const lsp::RequireGraphParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("require.graph"))
+        return "digraph luau_require_graph {}";
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)

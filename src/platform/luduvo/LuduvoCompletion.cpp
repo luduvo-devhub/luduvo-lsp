@@ -117,7 +117,8 @@ void LuduvoPlatform::handleCompletion(const TextDocument& textDocument, const Lu
 {
     if (configuration.context.lazyRefresh)
         notifyContextState(textDocument.uri(), false);
-    if (isLifecycleCompletionPosition(textDocument, sourceModule, ancestry, position))
+    const auto config = workspaceFolder->client->getConfiguration(workspaceFolder->rootUri);
+    if (config.platform.featureEnabled("completion.platform.lifecycle") && isLifecycleCompletionPosition(textDocument, sourceModule, ancestry, position))
     {
         const bool snippets = supportsSnippets(workspaceFolder);
         for (const LuduvoLifecycleFunction& lifecycle : luduvoLifecycleFunctions)
@@ -137,10 +138,10 @@ void LuduvoPlatform::handleCompletion(const TextDocument& textDocument, const Lu
         }
     }
 
-    if (schemas)
+    if (schemas && config.platform.featureEnabled("completion.platform.projectContext"))
         schemas->complete(textDocument, sourceModule, position, ancestry, items);
 
-    if (!configuration.resources.completion.enabled || !typedModule)
+    if (!configuration.resources.completion.enabled || !typedModule || !config.platform.featureEnabled("completion.platform.resources"))
         return;
 
     Luau::AstExprCall* call = callFromAncestry(ancestry);
@@ -174,7 +175,8 @@ void LuduvoPlatform::handleCompletion(const TextDocument& textDocument, const Lu
             break;
         }
     }
-    if (!activeBinding || contains(configuration.resources.completion.disabledKinds, activeBinding->kind))
+    if (!activeBinding || contains(configuration.resources.completion.disabledKinds, activeBinding->kind) ||
+        !config.platform.featureEnabled("completion.platform.resources." + activeBinding->kind))
         return;
 
     const auto replacementRange = luduvo::resourceCompletionRange(textDocument, *call, argumentIndex, position);

@@ -245,7 +245,7 @@ TEST_CASE("world dump parser reads headers instances and scripts")
 TEST_CASE("scene dump normalizes attachments and preserves scene data without inventing runtime IDs")
 {
     const auto parsed = luduvo::parseWorldDump(R"({
-        "dump": 1, "format": 46, "roots": 1,
+        "dump": 1, "format": 46, "api": 54, "roots": 1,
         "prefabs": [{"name":"CoolThing","id":42,"bytes":512}], "singletons": {},
         "entities": [
             {"index":0,"parent":null,"name":"Root","components":{},"scripts":[]},
@@ -263,6 +263,7 @@ TEST_CASE("scene dump normalizes attachments and preserves scene data without in
     CHECK_EQ(stored.at("scene").at("entities").at(1).at("scripts").at(0).at("scope"), 1);
     const auto snapshot = stored.get<luduvo::WorldDumpSnapshot>();
     CHECK_EQ(snapshot.sceneFormat, 46);
+    CHECK_EQ(snapshot.scriptApiLevel, 54u);
     CHECK_EQ(snapshot.prefabs.at(0).at("name"), "CoolThing");
     const auto& child = snapshot.instances.at(1);
     CHECK_EQ(child.parentNodeId, snapshot.instances.at(0).nodeId);
@@ -273,10 +274,18 @@ TEST_CASE("scene dump normalizes attachments and preserves scene data without in
     const auto inspection = luduvo::inspectContextInput(dumpPath, temp.path());
     REQUIRE_MESSAGE(inspection.report, inspection.error.value_or(""));
     CHECK_EQ(inspection.report->at("snapshot").at("producer"), "ldv-dump");
+    CHECK_EQ(inspection.report->at("snapshot").at("scriptApiLevel"), 54);
     const auto rendered = luduvo::renderReportText(luduvo::buildContextInspectionReport(*inspection.report));
     CHECK(rendered.find("Producer: ldv-dump") != std::string::npos);
+    CHECK(rendered.find("Script API level: 54") != std::string::npos);
     CHECK(rendered.find("CoolThing") != std::string::npos);
     CHECK(rendered.find("Ready") != std::string::npos);
+
+    auto withoutLevel = stored;
+    withoutLevel.at("scene").erase("api");
+    CHECK_FALSE(withoutLevel.get<luduvo::WorldDumpSnapshot>().scriptApiLevel);
+    withoutLevel.at("scene")["api"] = 0;
+    CHECK_FALSE(withoutLevel.get<luduvo::WorldDumpSnapshot>().scriptApiLevel);
 }
 
 TEST_CASE("project retains the most recent capture from each dump producer")
@@ -298,6 +307,14 @@ TEST_CASE("project retains the most recent capture from each dump producer")
     CHECK_EQ(alternate->sceneFormat, 46);
     CHECK_EQ(alternate->prefabs.at(0).at("name"), "Crate");
     CHECK_EQ(store.loadWorld(*updated.projectId)->tick, studio.snapshot->tick);
+    nlohmann::json captures;
+    const auto& project = catalog->projects.at(*updated.projectId);
+    const auto worldOnly = store.resolveWorld(project, &captures, {false, true, false});
+    REQUIRE(worldOnly);
+    CHECK_EQ(worldOnly->sceneFormat, 0);
+    CHECK(captures.at("latest").at("ldv-dump").at("state") == "disabled");
+    CHECK_FALSE(store.resolveWorld(project, &captures, {false, false, false}));
+    CHECK(captures.at("latest").at("world.dump").at("state") == "disabled");
 }
 
 TEST_CASE("world dump parser rejects incomplete input")
@@ -881,6 +898,24 @@ TEST_CASE("context reports share composable tree formatting")
         }));
 }
 
+TEST_CASE("world dump reports preserve nested instance hierarchy")
+{
+    const json inspection = {{"kind", "worldDump"},
+        {"scene", {{"entities", json::array({json{{"index", 0}, {"parent", nullptr}, {"name", "Root"}},
+                             json{{"index", 1}, {"parent", 0}, {"name", "Child"}},
+                             json{{"index", 2}, {"parent", nullptr}, {"name", "Another root"}}})}}}};
+    const luduvo::ReportNode report = luduvo::buildContextInspectionReport(inspection);
+
+    REQUIRE_EQ(report.children.size(), 1);
+    const luduvo::ReportNode& hierarchy = report.children.front();
+    CHECK_EQ(hierarchy.label, "Instances (3)");
+    REQUIRE_EQ(hierarchy.children.size(), 2);
+    CHECK_EQ(hierarchy.children[0].label, "Root");
+    REQUIRE_EQ(hierarchy.children[0].children.size(), 1);
+    CHECK_EQ(hierarchy.children[0].children[0].label, "Child");
+    CHECK_EQ(hierarchy.children[1].label, "Another root");
+}
+
 TEST_CASE("instance inspection searches project-local IDs and groups matches by project")
 {
     TempDir temp("luduvo_context_instance_inspection");
@@ -1160,6 +1195,21 @@ TEST_CASE("luduvo platform context commands use the workspace context provider")
     CHECK(refresh->at("success").get<bool>());
     CHECK(refresh->at("command").get<std::string>().find("world.dump ") == 0);
     CHECK(refresh->at("outputPath").get<std::string>().find("world.dump.txt") != std::string::npos);
+
+    client.globalConfig.platform.features.categories["commands.context.inspect.script"] = false;
+    const auto blocked = platform.handleWorkspaceCommand("luduvo.inspectProjectContext", {argument});
+    REQUIRE(blocked);
+    CHECK_FALSE(blocked->at("success").get<bool>());
+    const auto stillAllowed = platform.handleWorkspaceCommand("luduvo.inspectProjectContext", {json::object()});
+    REQUIRE(stillAllowed);
+    CHECK_EQ(stillAllowed->at("kind"), "context");
+
+    clientConfiguration.platform.features.categories["context.providers"] = false;
+    platform.setupWithConfiguration(clientConfiguration);
+    const auto disabledCapture = platform.handleWorkspaceCommand("luduvo.refreshProjectContext", {argument});
+    REQUIRE(disabledCapture);
+    CHECK_FALSE(disabledCapture->at("success").get<bool>());
+    CHECK_EQ(disabledCapture->at("error"), "The selected context capture provider is disabled");
 }
 
 TEST_CASE("luduvo platform offers refresh guidance and context code actions")
@@ -1178,6 +1228,7 @@ TEST_CASE("luduvo platform offers refresh guidance and context code actions")
     ClientLuduvoConfiguration configuration;
     configuration.context.enabled = true;
     configuration.directories.local = temp.path() + "/local";
+    configuration.notifications.categories["context.error"] = false;
     LuduvoPlatform platform(configuration, &workspace.fileResolver, &workspace);
     ClientConfiguration clientConfiguration;
     clientConfiguration.platform.luduvo = configuration;
@@ -1218,6 +1269,7 @@ TEST_CASE("luduvo context notifications can suppress passive refresh guidance")
     ClientLuduvoConfiguration configuration;
     configuration.context.enabled = true;
     configuration.directories.local = temp.path() + "/local";
+    configuration.notifications.categories["context.error"] = false;
     configuration.notifications.categories["context.refresh.required"] = false;
     LuduvoPlatform platform(configuration, &workspace.fileResolver, &workspace);
     ClientConfiguration clientConfiguration;
@@ -1453,13 +1505,19 @@ TEST_CASE("resolved context retains partial and explicitly empty handle captures
     REQUIRE(saved);
     CHECK(saved->scriptHandles.at("a") == std::vector<std::string>{"Saved"});
     CHECK(saved->scriptHandles.at("b") == std::vector<std::string>{"Fallback"});
-    luduvo::publishStudioHandles(store, project, *identity, {{"a", {}}, {"c", {"Live"}}});
+    luduvo::WorldDumpSnapshot live;
+    live.scriptHandles = {{"a", {}}, {"c", {"Live"}}};
+    live.liveChildren = {{"", {"OnlyLive"}}};
+    luduvo::publishStudioContext(store, project, *identity, live);
     nlohmann::json captures;
     const auto merged = store.resolveWorld(project, &captures);
     REQUIRE(merged);
     CHECK(merged->scriptHandles.at("a").empty());
     CHECK(merged->scriptHandles.at("b") == std::vector<std::string>{"Fallback"});
     CHECK(merged->scriptHandles.at("c") == std::vector<std::string>{"Live"});
+    CHECK(merged->liveChildren.at("") == std::vector<std::string>{"OnlyLive"});
+    CHECK(captures.at("fields").at("hierarchyOverlay") == "studio-lsp");
+    CHECK(merged->liveHierarchyCapturedAt > 0);
     CHECK(captures.at("fields").at("hierarchy") == "ldv-dump");
     CHECK(captures.at("fields").at("prefabs") == "ldv-dump");
     CHECK(captures.at("fields").at("attributes") == "ldv-dump");
@@ -1470,11 +1528,27 @@ TEST_CASE("resolved context retains partial and explicitly empty handle captures
     CHECK(latest.at("world.dump").at("state") == "previous");
     const auto studioTimestamp = latest.at("studio-lsp").at("capturedAtUnixMs");
     CHECK(studioTimestamp.get<int64_t>() > 0);
+    const auto offline = store.resolveWorld(project, &captures, {true, true, false});
+    REQUIRE(offline);
+    CHECK(offline->scriptHandles.at("a") == std::vector<std::string>{"Saved"});
+    CHECK_FALSE(offline->scriptHandles.count("c"));
+    CHECK(offline->liveChildren.empty());
+    CHECK(captures.at("latest").at("studio-lsp").at("state") == "disabled");
+    const auto handlesOnly = store.resolveWorld(project, nullptr, {true, true, true, true, false});
+    REQUIRE(handlesOnly);
+    CHECK(handlesOnly->scriptHandles.count("c") == 1);
+    CHECK(handlesOnly->liveChildren.empty());
+    const auto hierarchyOnly = store.resolveWorld(project, nullptr, {true, true, true, false, true});
+    REQUIRE(hierarchyOnly);
+    CHECK(hierarchyOnly->scriptHandles.at("a") == std::vector<std::string>{"Saved"});
+    CHECK(hierarchyOnly->scriptHandles.count("c") == 0);
+    CHECK(hierarchyOnly->liveChildren.count("") == 1);
 
-    luduvo::publishStudioHandles(store, project, *identity, {{"a", {}}, {"c", {"Live"}}});
+
+    luduvo::publishStudioContext(store, project, *identity, live);
     store.resolveWorld(project, &captures);
     CHECK(captures.at("latest").at("studio-lsp").at("capturedAtUnixMs") == studioTimestamp);
-    luduvo::clearStudioHandles(store, project.id);
+    luduvo::clearStudioContext(store, project.id);
     CHECK(store.resolveWorld(project, &captures)->scriptHandles.at("a") == std::vector<std::string>{"Saved"});
     CHECK(captures.at("latest").at("studio-lsp").at("state") == "inactive");
     CHECK(captures.at("latest").at("studio-lsp").at("capturedAtUnixMs") == studioTimestamp);
@@ -1495,6 +1569,48 @@ TEST_CASE("resolved context retains partial and explicitly empty handle captures
     CHECK(captures.at("fields").at("attributes").is_null());
     CHECK(captures.at("latest").at("ldv-dump").at("state") == "previous");
     CHECK(captures.at("handlesByScript").at("a") == "ldv-dump");
+
+    REQUIRE(store.updateClientProjects(identity->processId, identity->startToken, temp.path(),
+        {{project.id, project.name, project.directory, false}}).result.success);
+    CHECK(store.liveProjectIds() == std::vector<std::string>{project.id});
+    CHECK(store.liveProjectIds(true).empty());
+    CHECK(store.liveStudioProjects().empty());
+    REQUIRE(store.updateClientProjects(identity->processId, identity->startToken, temp.path(),
+        {{project.id, project.name, project.directory, true, false, true}}).result.success);
+    auto captureFeatures = store.liveStudioProjects();
+    REQUIRE(captureFeatures.count(project.id) == 1);
+    CHECK_FALSE(captureFeatures.at(project.id).studioHandles);
+    CHECK(captureFeatures.at(project.id).studioHierarchy);
+    REQUIRE(store.updateClientProjects(identity->processId, identity->startToken, temp.path() + "/second",
+        {{project.id, project.name, project.directory, true, true, false}}).result.success);
+    captureFeatures = store.liveStudioProjects();
+    REQUIRE(captureFeatures.count(project.id) == 1);
+    CHECK(captureFeatures.at(project.id).studioHandles);
+    CHECK(captureFeatures.at(project.id).studioHierarchy);
+}
+
+TEST_CASE("automatic capture respects the enabled dump methods")
+{
+    using luduvo::DumpMethod;
+    CHECK(luduvo::selectAllowedDumpMethod(DumpMethod::Auto, {true, false, true}) == DumpMethod::SavedScene);
+    CHECK(luduvo::selectAllowedDumpMethod(DumpMethod::Auto, {false, true, true}) == DumpMethod::Studio);
+    CHECK_FALSE(luduvo::selectAllowedDumpMethod(DumpMethod::SavedScene, {false, true, true}));
+    CHECK_FALSE(luduvo::selectAllowedDumpMethod(DumpMethod::Studio, {true, false, true}));
+    CHECK_FALSE(luduvo::selectAllowedDumpMethod(DumpMethod::Auto, {false, false, true}));
+}
+
+TEST_CASE("notification availability gates even explicit popups and preserves logs")
+{
+    TestClient client;
+    const luduvo::NotificationSender sender(&client, {}, {std::nullopt, {{"notifications.context", false},
+        {"notifications.context.error", true}}});
+    sender.request("context.refresh.required", lsp::MessageType::Warning, "Refresh", {}, std::nullopt, true);
+    CHECK(client.requestQueue.empty());
+    REQUIRE_FALSE(client.notificationQueue.empty());
+    CHECK(client.notificationQueue.back().first == "window/logMessage");
+
+    sender.show("context.error", lsp::MessageType::Warning, "Error");
+    CHECK_EQ(client.requestQueue.size(), 1);
 }
 
 TEST_CASE("automatic dumps choose newer autosaves and prefer saved worlds on equal timestamps")

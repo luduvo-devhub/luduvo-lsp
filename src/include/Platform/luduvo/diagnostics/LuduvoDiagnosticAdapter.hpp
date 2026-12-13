@@ -11,5 +11,7 @@ struct LuduvoDiagnosticConfigurationResult
 };
 
 LuduvoDiagnosticConfigurationResult resolveLuduvoDiagnosticConfiguration(const ClientLuduvoDiagnosticsConfiguration& configuration);
-std::vector<PlatformDiagnostic> collectLuduvoPlatformDiagnostics(const LuduvoDiagnosticSettings& settings, const PlatformDiagnosticContext& context);
+std::vector<PlatformDiagnostic> collectLuduvoPlatformDiagnostics(const LuduvoDiagnosticSettings& settings, const PlatformDiagnosticContext& context,
+    const luduvo::ProjectSchemas* project = nullptr);
 std::vector<PlatformLintRuleCompletion> getLuduvoLintRuleCompletions();
+bool isIndexedLuduvoComponentAccess(const Luau::TypeError& error, const Luau::Module& module);

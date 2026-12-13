@@ -20,8 +20,10 @@ Luau::FunctionParameterDocumentation parseDocumentationParameter(const json& j)
 }
 
 void parseDocumentationContents(
-    std::string_view contents, const std::string& sourceName, Luau::DocumentationDatabase& database, Client* client, bool overwriteExisting)
+    std::string_view contents, const std::string& sourceName, Luau::DocumentationDatabase& database, Client* client, bool overwriteExisting,
+    DocumentationMetadataMap* metadataTarget)
 {
+    auto& catalogMetadata = metadataTarget ? *metadataTarget : client->documentationMetadata;
     try
     {
         auto docs = json::parse(contents);
@@ -36,7 +38,7 @@ void parseDocumentationContents(
             parseOptionalString(info, "documentation", documentation);
             parseOptionalString(info, "learn_more_link", learnMoreLink);
             parseOptionalString(info, "code_sample", codeSample);
-            client->documentationMetadata.erase(symbol);
+            catalogMetadata.erase(symbol);
             DocumentationMetadata metadata;
             if (auto readOnly = info.find("read_only"); readOnly != info.end() && readOnly->is_boolean())
                 metadata.readOnly = readOnly->get<bool>();
@@ -46,9 +48,13 @@ void parseDocumentationContents(
             parseOptionalString(info, "default", metadata.documentedDefault);
             if (auto notes = info.find("notes"); notes != info.end() && notes->is_array())
                 notes->get_to(metadata.notes);
-            if (metadata.readOnly || metadata.deprecated || !metadata.deprecation.empty() || !metadata.documentedDefault.empty() ||
+            if (auto sources = info.find("documentation_sources"); sources != info.end() && sources->is_object())
+                for (const auto& [field, source] : sources->items())
+                    if (source.is_string())
+                        metadata.documentationSources.emplace(field, source.get<std::string>());
+            if (!metadata.documentationSources.empty() || metadata.readOnly || metadata.deprecated || !metadata.deprecation.empty() || !metadata.documentedDefault.empty() ||
                 !metadata.notes.empty())
-                client->documentationMetadata.emplace(symbol, std::move(metadata));
+                catalogMetadata.emplace(symbol, std::move(metadata));
             if (info.contains("keys"))
             {
                 Luau::DenseHashMap<std::string, Luau::DocumentationSymbol> keys{};
@@ -108,10 +114,18 @@ void parseDocumentation(const std::vector<std::string>& documentationFiles, Luau
     }
 }
 
-std::optional<PrintedDocumentation> getDocumentation(const Luau::DocumentationDatabase& database, const Luau::DocumentationSymbol& symbol,
-    const std::unordered_map<Luau::DocumentationSymbol, DocumentationMetadata>* metadata)
+static std::optional<PrintedDocumentation> lookupDocumentation(const Luau::DocumentationDatabase& database,
+    const Luau::DocumentationSymbol& symbol, const DocumentationMetadataMap* metadata, const Luau::DocumentationDatabase* fallback,
+    const DocumentationMetadataMap* fallbackMetadata)
 {
-    if (auto documentation = database.find(symbol))
+    auto documentation = database.find(symbol);
+    const auto* selectedMetadata = metadata;
+    if (!documentation && fallback)
+    {
+        documentation = fallback->find(symbol);
+        selectedMetadata = fallbackMetadata;
+    }
+    if (documentation)
     {
         PrintedDocumentation result;
         if (auto* basic = documentation->get_if<Luau::BasicDocumentation>())
@@ -133,7 +147,8 @@ std::optional<PrintedDocumentation> getDocumentation(const Luau::DocumentationDa
             if (overloaded->overloads.size() > 0)
             {
                 // Use the first overload
-                if (auto firstOverloadDocs = getDocumentation(database, overloaded->overloads.begin()->second, metadata))
+                if (auto firstOverloadDocs = lookupDocumentation(
+                        database, overloaded->overloads.begin()->second, metadata, fallback, fallbackMetadata))
                     result = *firstOverloadDocs;
 
                 auto remainingOverloads = overloaded->overloads.size() - 1;
@@ -147,8 +162,8 @@ std::optional<PrintedDocumentation> getDocumentation(const Luau::DocumentationDa
                 result.learnMoreLink = tbl->learnMoreLink;
             result.codeSample = tbl->codeSample;
         }
-        if (metadata)
-            if (auto entry = metadata->find(symbol); entry != metadata->end())
+        if (selectedMetadata)
+            if (auto entry = selectedMetadata->find(symbol); entry != selectedMetadata->end())
             {
                 result.readOnly = entry->second.readOnly;
                 result.deprecated = entry->second.deprecated;
@@ -193,6 +208,12 @@ std::optional<Luau::DocumentationSymbol> getTypeDocumentationSymbol(Luau::TypeId
         return symbol;
     }
     return std::nullopt;
+}
+
+std::optional<PrintedDocumentation> getDocumentation(const Luau::DocumentationDatabase& database, const Luau::DocumentationSymbol& symbol,
+    const DocumentationMetadataMap* metadata)
+{
+    return lookupDocumentation(database, symbol, metadata, nullptr, nullptr);
 }
 
 std::string renderDocumentation(const PrintedDocumentation& documentation, bool includeReadOnly)
@@ -637,6 +658,26 @@ std::vector<std::string> WorkspaceFolder::getComments(const Luau::ModuleName& mo
     return comments;
 }
 
+std::optional<PrintedDocumentation> WorkspaceFolder::documentationForSymbol(const Luau::DocumentationSymbol& symbol) const
+{
+    return lookupDocumentation(
+        client->documentation, symbol, &client->documentationMetadata, &bundledDocumentation, &bundledDocumentationMetadata);
+}
+
+std::optional<std::string> WorkspaceFolder::printDocumentationForSymbol(const Luau::DocumentationSymbol& symbol) const
+{
+    if (auto docs = lookupDocumentation(client->documentation, symbol, nullptr, &bundledDocumentation, nullptr))
+        return renderDocumentation(*docs);
+    return std::nullopt;
+}
+
+const DocumentationMetadata* WorkspaceFolder::documentationMetadataForSymbol(const Luau::DocumentationSymbol& symbol) const
+{
+    const auto& metadata = client->documentation.find(symbol) ? client->documentationMetadata : bundledDocumentationMetadata;
+    const auto entry = metadata.find(symbol);
+    return entry == metadata.end() ? nullptr : &entry->second;
+}
+
 std::optional<std::string> WorkspaceFolder::getDocumentationForType(const Luau::TypeId ty)
 {
     auto followedTy = Luau::follow(ty);
@@ -692,7 +733,7 @@ std::optional<std::string> WorkspaceFolder::getDocumentationForTypeReference(con
     else
     {
         if (const auto symbol = getDefinitionTypeDocumentationSymbol(scope, typeName))
-            if (auto documentation = printDocumentation(client->documentation, *symbol); documentation && !documentation->empty())
+            if (auto documentation = printDocumentationForSymbol(*symbol); documentation && !documentation->empty())
                 return documentation;
         auto typeLocation = lookupTypeLocation(*scope, typeName);
         if (!typeLocation)

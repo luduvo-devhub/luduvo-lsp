@@ -95,6 +95,18 @@ struct LiteralOverlay final
         return true;
     }
 };
+bool isClientEnvironment(const ClientLuduvoConfiguration& configuration, const std::optional<std::string>& environment)
+{
+    if (!environment)
+        return false;
+    constexpr std::string_view customPrefix = "LuduvoCustom:";
+    if (environment->compare(0, customPrefix.size(), customPrefix) == 0)
+        if (const auto custom = configuration.definitions.environments.find(environment->substr(customPrefix.size()));
+            custom != configuration.definitions.environments.end())
+            return custom->second.base == LuduvoScriptSide::Client;
+    return *environment == "LuduvoClient";
+}
+
 std::string stateDirectory(const ClientLuduvoConfiguration& config)
 {
     return defaultContextStateDirectory(config.directories.local, config.directories.context);
@@ -103,7 +115,7 @@ std::string stateDirectory(const ClientLuduvoConfiguration& config)
 SchemaService::SchemaService(WorkspaceFolder& workspace, ClientLuduvoConfiguration configuration, const LuduvoBindingRegistry& bindings,
     const LuduvoResourceCatalog& resources)
     : workspace(workspace)
-    , workspacePath(workspace.rootUri.fsPath())
+    , workspacePath(findLuduvoProjectRoot(workspace.rootUri).value_or(workspace.rootUri).fsPath())
     , configuration(std::move(configuration))
     , bindings(bindings)
     , resources(resources)
@@ -114,15 +126,42 @@ SchemaService::~SchemaService()
     for (const auto& project : projects)
         writeSchemaExportReference(stateDirectory(configuration), workspacePath, project.first, false);
 }
-void SchemaService::configure(const ClientLuduvoConfiguration& value)
+void SchemaService::configure(const ClientLuduvoConfiguration& value, const LuduvoApiProfile& profile)
 {
     for (const auto& project : projects)
         writeSchemaExportReference(stateDirectory(configuration), workspacePath, project.first, false);
     configuration = value;
+    legacyEventTables = profile.eventTables;
+    modernApi = profile.supports(LuduvoApiFeature::Modern);
     projects.clear();
     scriptProjects.clear();
     currentTypes.clear();
+    publishedViews.clear();
+    snapshots.clear();
+    exportReferences.clear();
 }
+
+void SchemaService::usePublishedSchemas(std::shared_ptr<std::atomic<uint64_t>> revision)
+{
+    publishedRevision = std::move(revision);
+    publishedViews.clear();
+}
+
+void SchemaService::updateExportReference(const std::string& projectId, bool active)
+{
+    auto it = exportReferences.try_emplace(projectId, false).first;
+    if (it->second == active)
+        return;
+    writeSchemaExportReference(stateDirectory(configuration), workspacePath, projectId, active);
+    it->second = active;
+}
+
+const ProjectSchemas* SchemaService::indexedProject(const std::string& script) const
+{
+    const auto selected = scriptProjects.find(normalizeContextPath(script));
+    return selected == scriptProjects.end() ? nullptr : projects.at(selected->second).get();
+}
+
 std::shared_ptr<const ProjectSchemas> SchemaService::synchronize(const Luau::ModuleName& moduleName)
 {
     if (!configuration.context.enabled || synchronizing)
@@ -141,22 +180,53 @@ std::shared_ptr<const ProjectSchemas> SchemaService::synchronize(const Luau::Mod
         }
     } guard(synchronizing);
     const auto script = normalizeContextPath(workspace.fileResolver.getUri(moduleName).fsPath());
-    ContextProvider provider(stateDirectory(configuration), workspacePath);
+    PublishedView view{};
+    if (publishedRevision)
+    {
+        view.revision = publishedRevision->load(std::memory_order_relaxed);
+        for (const auto& [uri, document] : workspace.fileResolver.managedFiles)
+            view.documentVersions.emplace(normalizeContextPath(uri.fsPath()), document.version());
+        if (const auto selected = scriptProjects.find(script); selected != scriptProjects.end())
+            if (const auto cached = publishedViews.find(selected->second);
+                cached != publishedViews.end() && cached->second.revision == view.revision && cached->second.documentVersions == view.documentVersions)
+                return projects.at(selected->second);
+    }
+    ContextProvider provider(stateDirectory(configuration), workspacePath,
+        resolveCaptureFeatures(workspace.client->getConfiguration(workspace.rootUri).platform));
     auto candidates = provider.findForScript(script);
     if (candidates.size() != 1)
     {
-        scriptProjects.erase(script);
+        if (scriptProjects.erase(script))
+            workspace.frontend.markDirty(moduleName);
         logging::write(logging::Level::Debug, "context.schemas", "No unambiguous project for " + script);
         return nullptr;
     }
-    const auto& candidate = candidates.front();
+    auto& candidate = candidates.front();
     const auto saved = loadProjectSchemas(stateDirectory(configuration), candidate.project.id);
-    std::string coreDirectory;
-    if (const auto content = resolveActiveLuduvoContent(configuration))
-        coreDirectory = content->versionRoot;
-    auto project =
-        std::make_shared<ProjectSchemas>(collectProjectSchemas(candidate.project, candidate.snapshot, saved ? &*saved : nullptr, {}, coreDirectory));
+    std::shared_ptr<ProjectSchemas> project;
+    if (publishedRevision)
+    {
+        if (!saved)
+        {
+            const auto previous = projects.find(candidate.project.id);
+            return previous == projects.end() ? nullptr : previous->second;
+        }
+        project = std::make_shared<ProjectSchemas>(*saved);
+    }
+    else
+    {
+        std::string coreDirectory;
+        if (const auto content = resolveActiveLuduvoContent(configuration))
+            coreDirectory = content->versionRoot;
+        project = std::make_shared<ProjectSchemas>(
+            collectProjectSchemas(candidate.project, candidate.snapshot, saved ? &*saved : nullptr, {}, coreDirectory));
+    }
     project->captureDetails = candidate.captureDetails;
+    project->capturedHandles = candidate.snapshot ? candidate.snapshot->scriptHandles : decltype(project->capturedHandles){};
+    if (candidate.snapshot)
+        snapshots.insert_or_assign(project->projectId, std::move(*candidate.snapshot));
+    else
+        snapshots.erase(project->projectId);
     for (const auto& entry : workspace.fileResolver.managedFiles)
     {
         const auto path = normalizeContextPath(entry.first.fsPath());
@@ -178,7 +248,10 @@ std::shared_ptr<const ProjectSchemas> SchemaService::synchronize(const Luau::Mod
         record.erase("updatedAt");
         record["captureDetails"] = view.captureDetails;
         for (auto& file : record["scripts"].items())
+        {
             file.value().erase("updatedAt");
+            file.value().erase("fingerprint");
+        }
         return schemaFingerprint(record.dump());
     };
     const auto fingerprint = key(*project);
@@ -209,7 +282,9 @@ std::shared_ptr<const ProjectSchemas> SchemaService::synchronize(const Luau::Mod
     for (const auto& file : project->scripts)
         if (file.second.unsaved && importsProjectTypes(file.second, project->exportPath))
             exportsReferenced = true;
-    writeSchemaExportReference(stateDirectory(configuration), workspacePath, project->projectId, exportsReferenced);
+    updateExportReference(project->projectId, exportsReferenced);
+    if (publishedRevision)
+        publishedViews.insert_or_assign(project->projectId, std::move(view));
     return project;
 }
 std::unique_ptr<PlatformAnalysisOverlay> SchemaService::prepare(const Luau::ModuleName& moduleName)
@@ -232,10 +307,16 @@ std::unique_ptr<PlatformAnalysisOverlay> SchemaService::prepare(const Luau::Modu
     {
         retainCheckedModules();
     };
+    if (!legacyEventTables)
+        return overlay;
     // parse() prepares the dependency graph, so required scripts use the same pass.
     for (const auto& entry : workspace.frontend.sourceModules)
     {
         const auto& source = entry.second;
+        const auto& environment = source->environmentName ? workspace.frontend.getEnvironmentScope(*source->environmentName)
+                                                          : workspace.frontend.globals.globalScope;
+        if (!environment->lookupType("EventTable"))
+            continue;
         const auto path = normalizeContextPath(workspace.fileResolver.getUri(entry.first).fsPath());
         const auto selected = scriptProjects.find(path);
         if (selected == scriptProjects.end())
@@ -266,17 +347,24 @@ void SchemaService::bind(const Luau::ModuleName& moduleName, const Luau::ScopePt
     const auto found = scriptProjects.find(path);
     if (found == scriptProjects.end())
         return;
-    const auto eventBase = scope->lookupType("EventTable");
-    if (!eventBase)
+    const auto eventBase = legacyEventTables ? scope->lookupType("EventTable") : std::nullopt;
+    const auto componentBase = scope->lookup(Luau::AstName("Component"));
+    const auto& config = workspace.client->getConfiguration(workspace.rootUri);
+    const bool componentsEnabled = modernApi && config.platform.featureEnabled("schema.components");
+    const bool handlesEnabled = config.platform.featureEnabled("schema.handles") && config.platform.featureEnabled("schema.handles.typing");
+    const auto handles = scope->lookup(Luau::AstName("handles"));
+    const auto base = eventBase ? eventBase->type : componentsEnabled && componentBase ? *componentBase : handlesEnabled && handles ? *handles : nullptr;
+    if (!base)
         return;
-    const auto key = found->second + ":" + std::to_string(reinterpret_cast<uintptr_t>(eventBase->type));
+    const auto key = found->second + ":" + std::to_string(reinterpret_cast<uintptr_t>(base));
     auto& types = currentTypes[key];
     if (!types)
     {
         types = std::make_shared<SchemaTypes>(projects.at(found->second), scope->parent, workspace.frontend.builtinTypes);
         retainedTypes.push_back(types);
     }
-    types->bind(scope, path);
+    const auto environment = workspace.platform->getEnvironmentForModule(moduleName);
+    types->bind(scope, path, isClientEnvironment(configuration, environment), componentsEnabled, handlesEnabled, legacyEventTables);
     pendingTypes[moduleName].push_back(types);
 }
 void SchemaService::retainCheckedModules()
@@ -383,7 +471,8 @@ std::string SchemaService::debug(const Luau::ModuleName& moduleName, const Luau:
     SchemaSyntax syntax(source->root);
     const auto symbol = syntax.symbol(expression).value_or("");
     const auto initializer = syntax.value(expression)->as<Luau::AstExprCall>();
-    const bool eventLookup = symbol == "game.EventTable" || (initializer && syntax.symbol(initializer->func) == "game.EventTable");
+    const bool eventLookup = legacyEventTables &&
+                             (symbol == "game.EventTable" || (initializer && syntax.symbol(initializer->func) == "game.EventTable"));
     const bool handleLookup = symbol == "handles" || symbol.find("handles.") == 0;
     if (selected == scriptProjects.end())
     {
@@ -463,6 +552,7 @@ nlohmann::json SchemaService::inspect(const std::string& script)
 }
 void SchemaService::forgetOverlay(const std::string& closedScript)
 {
+    publishedViews.clear();
     for (const auto& project : projects)
     {
         bool active = false;
@@ -473,7 +563,7 @@ void SchemaService::forgetOverlay(const std::string& closedScript)
                 continue;
             active = active || importsProjectTypes(extractScriptSchema(path, entry.second.getText()), project.second->exportPath);
         }
-        writeSchemaExportReference(stateDirectory(configuration), workspacePath, project.first, active);
+        updateExportReference(project.first, active);
     }
 }
 
@@ -520,6 +610,28 @@ lsp::WorkspaceEdit SchemaService::removalEdits(
     return result;
 }
 
+static std::optional<lsp::Range> initializerKeyRange(
+    const TextDocument& document, const Luau::AstExprTable& table, Luau::Position position)
+{
+    for (const auto& field : table.items)
+    {
+        if (field.kind == Luau::AstExprTable::Item::Kind::Record && field.key->location.containsClosed(position))
+            return document.convertLocation(field.key->location);
+        if (!field.value->location.containsClosed(position))
+            continue;
+        if (field.kind == Luau::AstExprTable::Item::Kind::List &&
+            (field.value->is<Luau::AstExprGlobal>() || field.value->is<Luau::AstExprLocal>()))
+            return document.convertLocation(field.value->location);
+        return std::nullopt;
+    }
+    const auto cursor = document.convertPosition(position);
+    const auto prefix = document.getText(lsp::Range{document.convertPosition(table.location.begin), cursor});
+    const auto last = prefix.find_last_not_of(" \t\r\n");
+    if (last != std::string::npos && std::string_view("{,;").find(prefix[last]) != std::string_view::npos)
+        return lsp::Range{cursor, cursor};
+    return std::nullopt;
+}
+
 void SchemaService::complete(const TextDocument& document, const Luau::SourceModule& source, Luau::Position position,
     const std::vector<Luau::AstNode*>& ancestry, std::vector<lsp::CompletionItem>& items)
 {
@@ -529,11 +641,40 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         return;
     const auto project = projects.at(selected->second);
     SchemaSyntax syntax(source.root);
-    ContextProvider provider(stateDirectory(configuration), workspacePath);
-    const auto candidates = provider.findForScript(script);
-    const auto* snapshot = candidates.size() == 1 && candidates.front().project.id == project->projectId && candidates.front().snapshot
-                               ? &*candidates.front().snapshot
-                               : nullptr;
+    const auto capture = snapshots.find(project->projectId);
+    const auto* snapshot = capture == snapshots.end() ? nullptr : &capture->second;
+    const auto module = workspace.getModule(source.name);
+    const bool strictEntities = modernApi && module && module->getModuleScope()->lookupType("Entity") && !module->getModuleScope()->lookupType("Instance");
+    const auto children = [&](const std::set<uint64_t>& parents, std::string_view name)
+    {
+        std::set<uint64_t> result;
+        for (const auto& instance : snapshot->instances)
+            if (parents.count(instance.parentNodeId) && instance.name == name)
+                result.insert(instance.nodeId);
+        return result;
+    };
+    const auto followPath = [&](std::set<uint64_t> nodes, std::string_view path)
+    {
+        while (!path.empty() && !nodes.empty())
+        {
+            const auto slash = path.find('/');
+            const auto segment = path.substr(0, slash);
+            if (segment == "..")
+            {
+                std::set<uint64_t> parents;
+                for (const auto& instance : snapshot->instances)
+                    if (nodes.count(instance.nodeId))
+                        parents.insert(instance.parentNodeId);
+                nodes = std::move(parents);
+            }
+            else if (segment != "." && !segment.empty())
+                nodes = children(nodes, segment);
+            if (slash == std::string_view::npos)
+                break;
+            path.remove_prefix(slash + 1);
+        }
+        return nodes;
+    };
     const auto receiverNodes = [&](const auto& resolve, const Luau::AstExpr* expression) -> std::set<uint64_t>
     {
         expression = syntax.value(expression);
@@ -541,7 +682,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             return {};
         if (const auto symbol = syntax.symbol(expression))
         {
-            if (*symbol == "game.World")
+            if (*symbol == "game.World" || (strictEntities && *symbol == "World"))
                 return {0};
             if (*symbol == "self")
             {
@@ -554,12 +695,17 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         }
         const Luau::AstExpr* parent = nullptr;
         std::string_view name;
+        bool pathLookup = false;
         if (const auto call = expression->as<Luau::AstExprCall>())
         {
             const auto method = call->func->as<Luau::AstExprIndexName>();
-            if (!method || (std::string_view(method->index.value) != "FindFirstChild" && std::string_view(method->index.value) != "WaitForChild"))
+            if (!method)
                 return {};
-            const size_t index = call->self || syntax.symbol(method->expr) == "game.World" ? 0 : 1;
+            const std::string_view methodName = method->index.value;
+            pathLookup = strictEntities && (methodName == "Find" || methodName == "WaitFor");
+            if (!pathLookup && (strictEntities || (methodName != "FindFirstChild" && methodName != "WaitForChild")))
+                return {};
+            const size_t index = call->self || syntax.symbol(method->expr) == "game.World" || syntax.symbol(method->expr) == "World" ? 0 : 1;
             if (call->args.size <= index)
                 return {};
             if (std::string_view(method->index.value) == "FindFirstChild" && call->args.size > index + 1)
@@ -576,6 +722,8 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             parent = index == 0 ? method->expr : call->args.data[0];
             name = {literal->value.data, literal->value.size};
         }
+        if (strictEntities && !pathLookup)
+            return {};
         if (const auto dot = expression->as<Luau::AstExprIndexName>())
         {
             parent = dot->expr;
@@ -593,11 +741,62 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         if (!parent)
             return {};
         const auto parents = resolve(resolve, parent);
-        std::set<uint64_t> result;
-        for (const auto& instance : snapshot->instances)
-            if (parents.count(instance.parentNodeId) && instance.name == name)
-                result.insert(instance.nodeId);
-        return result;
+        return pathLookup ? followPath(parents, name) : children(parents, name);
+    };
+    const auto appendPath = [](std::string path, std::string_view suffix) -> std::optional<std::string>
+    {
+        while (!suffix.empty())
+        {
+            const auto slash = suffix.find('/');
+            const auto part = suffix.substr(0, slash);
+            if (part == "..")
+            {
+                if (path.empty())
+                    return std::nullopt;
+                const auto last = path.rfind('/');
+                path.resize(last == std::string::npos ? 0 : last);
+            }
+            else if (part != "." && !part.empty())
+            {
+                if (!path.empty())
+                    path += '/';
+                path.append(part);
+            }
+            if (slash == std::string_view::npos)
+                break;
+            suffix.remove_prefix(slash + 1);
+        }
+        return path;
+    };
+    const auto liveReceiverPath = [&](const auto& resolve, const Luau::AstExpr* expression) -> std::optional<std::string>
+    {
+        expression = syntax.value(expression);
+        if (!expression)
+            return std::nullopt;
+        const auto symbol = syntax.symbol(expression);
+        if (symbol == "World")
+            return std::string{};
+        if (symbol == "self")
+        {
+            const auto attached = project->attachments.find(script);
+            if (project->fresh && attached != project->attachments.end() && attached->second.size() == 1)
+                return attached->second.front().path;
+            return std::nullopt;
+        }
+        const auto call = expression->as<Luau::AstExprCall>();
+        const auto method = call ? call->func->as<Luau::AstExprIndexName>() : nullptr;
+        if (!method || (method->index != "Find" && method->index != "WaitFor"))
+            return std::nullopt;
+        const size_t index = call->self || syntax.symbol(method->expr) == "World" ? 0 : 1;
+        if (call->args.size <= index)
+            return std::nullopt;
+        const auto argument = syntax.value(call->args.data[index]);
+        const auto literal = argument ? argument->as<Luau::AstExprConstantString>() : nullptr;
+        if (!literal)
+            return std::nullopt;
+        if (auto parent = resolve(resolve, index ? call->args.data[0] : method->expr))
+            return appendPath(std::move(*parent), {literal->value.data, literal->value.size});
+        return std::nullopt;
     };
     std::map<std::string, const LuduvoResourceName*> staticResources;
     const bool showDeprecated = workspace.client->getConfiguration(workspace.rootUri).completion.showDeprecatedItems;
@@ -610,7 +809,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             return std::string{};
         SchemaTypeMetadata metadata;
         metadata.project = project;
-        metadata.resolution = resolution;
+        metadata.resolution = origin->second == "studio-lsp hierarchy" ? "live Studio hierarchy" : resolution;
         if (origin->second == "event-table")
             metadata.names.insert(name);
         else if (origin->second == "script")
@@ -750,11 +949,14 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         }
     } typeAt(position);
     source.root->visit(&typeAt);
-    const auto resourceNames = [&](const std::string& kind, bool includeStatic, const Luau::AstExpr* receiver = nullptr)
+    const auto platform = workspace.client->getConfiguration(workspace.rootUri).platform;
+    const auto resourceNames = [&](const std::string& kind, bool includeStatic, const Luau::AstExpr* receiver = nullptr,
+                                   std::string_view pathPrefix = {}, const std::optional<std::string>& componentName = std::nullopt)
     {
         std::set<std::string> result;
-        if (std::find(configuration.resources.completion.disabledKinds.begin(), configuration.resources.completion.disabledKinds.end(), kind) !=
-            configuration.resources.completion.disabledKinds.end())
+        if ((kind == "event-table" && !legacyEventTables) || !platform.featureEnabled("completion.platform.resources." + kind) ||
+            std::find(configuration.resources.completion.disabledKinds.begin(), configuration.resources.completion.disabledKinds.end(), kind) !=
+                configuration.resources.completion.disabledKinds.end())
             return result;
         const auto group = resources.group(kind);
         if (!group)
@@ -767,9 +969,40 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             }
         for (const auto& provider : group->projectSources)
         {
+            if (!platform.featureEnabled("completion.platform.projectContext." + provider))
+                continue;
             if (snapshot && (provider == "children" || provider == "descendants" || provider == "attribute" || provider == "tag"))
             {
+                if (strictEntities && !snapshot->liveChildren.empty() && (provider == "children" || provider == "descendants"))
+                {
+                    auto path = liveReceiverPath(liveReceiverPath, receiver);
+                    if (path && !pathPrefix.empty())
+                        path = appendPath(std::move(*path), pathPrefix);
+                    if (path && provider == "children")
+                    {
+                        if (const auto names = snapshot->liveChildren.find(*path); names != snapshot->liveChildren.end())
+                            for (const auto& name : names->second)
+                            {
+                                const auto suggestion = std::string(pathPrefix) + name;
+                                result.insert(suggestion);
+                                resourceOrigins[suggestion] = "studio-lsp hierarchy";
+                            }
+                    }
+                    else if (path)
+                    {
+                        const auto prefix = path->empty() ? std::string{} : *path + "/";
+                        for (auto entry = snapshot->liveChildren.lower_bound(*path); entry != snapshot->liveChildren.end(); ++entry)
+                            if (entry->first == *path || entry->first.compare(0, prefix.size(), prefix) == 0)
+                                for (const auto& name : entry->second)
+                                {
+                                    result.insert(name);
+                                    resourceOrigins[name] = "studio-lsp hierarchy";
+                                }
+                    }
+                }
                 auto nodes = receiverNodes(receiverNodes, receiver);
+                if (provider == "children" && !pathPrefix.empty())
+                    nodes = followPath(std::move(nodes), pathPrefix);
                 if (provider == "descendants")
                 {
                     std::vector<uint64_t> pending(nodes.begin(), nodes.end());
@@ -786,7 +1019,7 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                     for (const auto& instance : snapshot->instances)
                     {
                         if (provider == "children" && nodes.count(instance.parentNodeId) && !instance.name.empty())
-                            result.insert(instance.name);
+                            result.insert(std::string(pathPrefix) + instance.name);
                         else if (provider == "attribute" && nodes.count(instance.nodeId))
                         {
                             const auto attributes = instance.scene.find("attributes");
@@ -804,26 +1037,62 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                         }
                     }
             }
-            if (provider == "event-table")
+            if (provider == "event-table" && legacyEventTables)
             {
                 const auto names = eventSchemaNames(*project);
                 result.insert(names.begin(), names.end());
                 for (const auto& name : names)
                     resourceOrigins[name] = provider;
             }
-            else if (provider == "handle")
-                for (const auto& field : handleSchemaFields(*project, script))
+            else if (provider == "component" && strictEntities && platform.featureEnabled("schema.components"))
+            {
+                const auto environment = workspace.platform->getEnvironmentForModule(source.name);
+                const auto components = visibleComponentSchemas(*project, isClientEnvironment(configuration, environment));
+                if (componentName)
                 {
-                    result.insert(field.field.name);
-                    resourceOrigins[field.field.name] = provider;
+                    const auto found = components.find(*componentName);
+                    if (found != components.end() && found->second && found->second->form == ComponentSchema::Form::Record)
+                        for (const auto& field : found->second->fields)
+                        {
+                            result.insert(field.name);
+                            resourceOrigins[field.name] = provider;
+                        }
                 }
+                else
+                    for (const auto& [name, _] : components)
+                    {
+                        result.insert(name);
+                        resourceOrigins[name] = provider;
+                    }
+            }
+            else if (provider == "handle" && platform.featureEnabled("schema.handles"))
+            {
+                const auto symbol = syntax.symbol(receiver);
+                const auto addHandles = [&](const std::string& owner, bool capturedOnly)
+                {
+                    for (const auto& field : handleSchemaFields(*project, owner, capturedOnly))
+                    {
+                        result.insert(field.field.name);
+                        resourceOrigins[field.field.name] = provider;
+                    }
+                };
+                if (symbol == "self" || symbol == "handles")
+                    addHandles(script, strictEntities);
+                else if (const auto nodes = receiverNodes(receiverNodes, receiver); nodes.size() == 1)
+                    for (const auto& [owner, attachments] : project->attachments)
+                        if (project->capturedHandles.count(owner) && attachments.size() == 1 && nodes.count(attachments.front().nodeId))
+                            addHandles(owner, true);
+            }
             else if (provider == "script")
                 for (const auto& file : project->scripts)
                 {
                     const auto name =
                         std::filesystem::u8path(file.first).lexically_relative(std::filesystem::u8path(project->directory)).generic_u8string();
-                    result.insert(name);
-                    resourceOrigins[name] = provider;
+                    if (!name.empty() && name != "." && name.rfind("../", 0) != 0 && name != "..")
+                    {
+                        result.insert(name);
+                        resourceOrigins[name] = provider;
+                    }
                 }
         }
         return result;
@@ -838,6 +1107,8 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                                   capabilities.textDocument->completion->completionItem->snippetSupport;
             for (const auto& feature : exportedSchemaFeatures())
             {
+                if (feature.family == "event-table" && !legacyEventTables)
+                    continue;
                 auto item = imports.completion(feature, script, snippets);
                 items.erase(std::remove_if(items.begin(), items.end(),
                                 [&](const auto& existing)
@@ -877,7 +1148,6 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
     }
     if (!configuration.resources.completion.enabled)
         return;
-    const auto module = workspace.getModule(source.name);
     for (auto it = ancestry.rbegin(); it != ancestry.rend(); ++it)
     {
         if (const auto call = (*it)->as<Luau::AstExprCall>(); call && module)
@@ -894,20 +1164,91 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                 if (std::find(configuration.resources.completion.disabledApis.begin(), configuration.resources.completion.disabledApis.end(),
                         symbol) != configuration.resources.completion.disabledApis.end())
                     continue;
+                const auto active = activeArgument(*call, position);
+                const auto range = resourceCompletionRange(document, *call, active, position);
+                if (strictEntities)
+                    for (const auto& kind : bindings.resolveResourceTargets(symbol, LuduvoBindingTargetKind::CallArgument, active))
+                    {
+                        const auto group = resources.group(kind);
+                        if (!group)
+                            continue;
+                        if (group->dataType == "componentInitializer" && active < call->args.size)
+                        {
+                            const auto table = call->args.data[active]->as<Luau::AstExprTable>();
+                            const auto key = table ? initializerKeyRange(document, *table, position) : std::nullopt;
+                            if (!key)
+                                continue;
+                            for (const auto& name : resourceNames(kind, true))
+                            {
+                                const bool exists = std::any_of(items.begin(), items.end(), [&](const auto& item) { return item.label == name; });
+                                if (exists || !Luau::isIdentifier(name) || Luau::Lexer::isReserved(name))
+                                    continue;
+                                const bool alreadyAssigned = std::any_of(table->items.begin(), table->items.end(),
+                                    [&](const auto& field)
+                                    {
+                                        return field.kind == Luau::AstExprTable::Item::Kind::Record && field.key->location.containsClosed(position);
+                                    });
+                                lsp::CompletionItem item;
+                                item.label = name;
+                                item.kind = lsp::CompletionItemKind::Field;
+                                item.detail = "Luduvo component initializer";
+                                item.textEdit = lsp::TextEdit{*key, alreadyAssigned ? name : name + " = "};
+                                items.push_back(std::move(item));
+                            }
+                            continue;
+                        }
+                        if (group->dataType != "componentHandle" || !range || !(range->start == range->end))
+                            continue;
+                        auto names = resourceNames(kind, true);
+                        const auto component = module->getModuleScope()->lookup(Luau::AstName("Component"));
+                        const auto space = component ? Luau::get<Luau::ExternType>(Luau::follow(*component)) : nullptr;
+                        if (!space)
+                            continue;
+                        if (kind == "query-component" && platform.featureEnabled("completion.platform.resources.query-component") &&
+                            std::find(configuration.resources.completion.disabledKinds.begin(), configuration.resources.completion.disabledKinds.end(), kind) ==
+                                configuration.resources.completion.disabledKinds.end() &&
+                            std::find(group->projectSources.begin(), group->projectSources.end(), "component") != group->projectSources.end())
+                            for (const auto& [name, member] : space->props)
+                                if (member.readTy)
+                                    if (const auto type = Luau::getTableType(Luau::follow(*member.readTy)); type && type->props.count("_val"))
+                                        names.insert(name);
+                        for (const auto& name : names)
+                        {
+                            if (!space->props.count(name))
+                                continue;
+                            const auto member = Luau::isIdentifier(name) && !Luau::Lexer::isReserved(name)
+                                                    ? "." + name
+                                                    : "[" + quoteSchemaString(name) + "]";
+                            lsp::CompletionItem item;
+                            item.label = "Component" + member;
+                            item.kind = lsp::CompletionItemKind::Field;
+                            item.detail = "Luduvo component handle";
+                            item.textEdit = lsp::TextEdit{*range, item.label};
+                            if (std::none_of(items.begin(), items.end(), [&](const auto& existing) { return existing.label == item.label; }))
+                                items.push_back(std::move(item));
+                        }
+                    }
                 for (const auto& binding : bindings.resolveResources(symbol, *type))
                 {
                     const auto index = binding.typeParameterIndex - (implicitSelf && binding.typeParameterIndex ? 1 : 0);
-                    const auto active = activeArgument(*call, position);
                     if (binding.variadic ? active < index : active != index)
                         continue;
-                    const auto range = resourceCompletionRange(document, *call, active, position);
                     if (!range)
                         continue;
                     const auto member = call->func->as<Luau::AstExprIndexName>();
                     const auto receiver = call->self ? (member ? member->expr : nullptr) :
-                                          symbol.compare(0, 9, "Instance.") == 0 && call->args.size ? call->args.data[0] :
-                                          symbol.compare(0, 6, "World.") == 0 ? (member ? member->expr : nullptr) : nullptr;
-                    const auto names = resourceNames(binding.kind, false, receiver);
+                                          (symbol.compare(0, 9, "Instance.") == 0 || symbol.compare(0, 7, "Entity.") == 0) && call->args.size
+                                              ? call->args.data[0]
+                                              : symbol.compare(0, 6, "World.") == 0 ? (member ? member->expr : nullptr) : nullptr;
+                    std::string_view prefix;
+                    if (strictEntities && binding.kind == "children" && active < call->args.size)
+                        if (const auto path = call->args.data[active]->as<Luau::AstExprConstantString>())
+                        {
+                            const std::string_view value(path->value.data, path->value.size);
+                            if (const auto slash = value.rfind('/'); slash != std::string_view::npos)
+                                prefix = value.substr(0, slash + 1);
+                        }
+                    const auto names = resourceNames(binding.kind, false, receiver, prefix);
                     addNames({names.begin(), names.end()}, *range, binding.kind == "event-table" ? "Event table" : binding.kind);
                 }
             }
@@ -931,11 +1272,44 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         if (!receiver)
             continue;
         auto symbol = syntax.symbol(receiver);
+        std::optional<std::string> componentName;
         const auto resolvedReceiver = syntax.value(receiver);
         const auto member = resolvedReceiver ? resolvedReceiver->as<Luau::AstExprIndexName>() : nullptr;
         if (!symbol || bindings.resolveResourceTargets(*symbol, LuduvoBindingTargetKind::Member).empty())
         {
-            if (member && std::string_view(member->index.value) == "attr" && !receiverNodes(receiverNodes, member->expr).empty())
+            const auto isEntity = [&](const Luau::AstExpr* expression)
+            {
+                const auto actual = strictEntities ? module->astTypes.find(expression) : nullptr;
+                const auto entity = actual ? Luau::get<Luau::ExternType>(Luau::follow(*actual)) : nullptr;
+                return entity && entity->name == "Entity";
+            };
+            if (isEntity(receiver))
+                symbol = "Entity";
+            else if (member && isEntity(member->expr))
+            {
+                symbol = "Entity";
+                componentName = member->index.value;
+            }
+            else if (const auto indexed = resolvedReceiver ? resolvedReceiver->as<Luau::AstExprIndexExpr>() : nullptr;
+                     indexed && isEntity(indexed->expr))
+            {
+                const auto key = syntax.value(indexed->index)->as<Luau::AstExprConstantString>();
+                if (key)
+                {
+                    symbol = "Entity";
+                    componentName = std::string(key->value.data, key->value.size);
+                }
+            }
+            else if (const auto call = resolvedReceiver ? resolvedReceiver->as<Luau::AstExprCall>() : nullptr;
+                     strictEntities && call && call->args.size > 0 && syntax.symbol(call->func) == "World.DefineComponent")
+            {
+                if (const auto key = syntax.value(call->args.data[0])->as<Luau::AstExprConstantString>())
+                {
+                    symbol = "World.DefineComponent";
+                    componentName = std::string(key->value.data, key->value.size);
+                }
+            }
+            else if (member && std::string_view(member->index.value) == "attr" && !receiverNodes(receiverNodes, member->expr).empty())
             {
                 symbol = "Instance.attr";
                 receiver = member->expr;
@@ -950,7 +1324,9 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             continue;
         for (const auto& kind : bindings.resolveResourceTargets(*symbol, LuduvoBindingTargetKind::Member))
         {
-            const auto names = resourceNames(kind, true, receiver);
+            if (strictEntities && (kind == "children" || kind == "descendants" || kind == "attribute"))
+                continue;
+            const auto names = resourceNames(kind, !componentName && *symbol != "Entity", receiver, {}, componentName);
             if (bracket)
                 addNames({names.begin(), names.end()}, document.convertLocation(location), kind == "handle" ? "Handle" : kind);
             else

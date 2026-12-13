@@ -144,6 +144,9 @@ struct DocumentSymbolsVisitor : public Luau::AstVisitor
 
 std::optional<std::vector<lsp::DocumentSymbol>> WorkspaceFolder::documentSymbol(const lsp::DocumentSymbolParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("symbols.document"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)

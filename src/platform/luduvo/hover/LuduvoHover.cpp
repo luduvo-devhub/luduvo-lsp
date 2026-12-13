@@ -11,6 +11,34 @@
 
 using namespace luduvo::hover;
 
+static std::string documentationDebug(const WorkspaceFolder* workspace, const std::optional<Luau::DocumentationSymbol>& symbol)
+{
+    if (!workspace || !symbol || !workspace->client->getConfiguration(workspace->rootUri).reporting.uiEnabled("documentation.sources"))
+        return {};
+    const auto metadata = workspace->documentationMetadataForSymbol(*symbol);
+    if (!metadata || metadata->documentationSources.empty())
+        return {};
+
+    constexpr std::pair<std::string_view, std::string_view> fields[] = {
+        {"documentation", "Summary"}, {"code_sample", "Example"}, {"default", "Default"}, {"notes", "Notes"},
+        {"deprecated", "Deprecation status"}, {"deprecation", "Replacement guidance"},
+    };
+    static const std::map<std::string, std::string_view> names = {
+        {"declaration", "Declaration file"}, {"website", "Luduvo website"}, {"studio", "Studio embedded docs"},
+        {"mcp", "Studio MCP docs archive"}, {"override", "LSP documentation override"},
+    };
+    std::string sections;
+    for (const auto& [field, label] : fields)
+    {
+        const auto source = metadata->documentationSources.find(std::string(field));
+        if (source == metadata->documentationSources.end())
+            continue;
+        if (const auto name = names.find(source->second); name != names.end())
+            sections += "- " + std::string(label) + " · " + std::string(name->second) + "\n";
+    }
+    return sections.empty() ? "" : "\n\n**Documentation sources**\n\n" + sections;
+}
+
 std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverContext& context)
 {
     if (configuration.context.lazyRefresh && fileResolver)
@@ -18,12 +46,18 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     const auto& subject = context.subject;
     if (subject.literal)
         return std::nullopt;
+    const auto platform = workspaceFolder ? workspaceFolder->client->getConfiguration(workspaceFolder->rootUri).platform
+                                          : ClientPlatformConfiguration{};
+    const bool rich = configuration.hover.presentation == LuduvoHoverPresentation::Rich && platform.featureEnabled("hover.platform.rich");
+    if (!rich && !platform.featureEnabled("hover.standard"))
+        return std::nullopt;
     if (configuration.hover.sections.empty())
         return lsp::Hover{{lsp::MarkupKind::Markdown, ""}};
+    const auto provenance = documentationDebug(workspaceFolder, subject.documentationSymbol);
     const auto stale = schemas ? schemas->staleHint(context.moduleName, subject.node->asExpr(), subject.type) : "";
-    if (configuration.hover.presentation != LuduvoHoverPresentation::Rich)
+    if (!rich)
     {
-        const auto debug = stale + (schemas ? schemas->debug(context.moduleName, subject.node->asExpr(), subject.type) : "");
+        const auto debug = provenance + stale + (schemas ? schemas->debug(context.moduleName, subject.node->asExpr(), subject.type) : "");
         if (debug.empty() || !workspaceFolder)
             return std::nullopt;
         return lsp::Hover{{lsp::MarkupKind::Markdown, renderStandardHover(subject, workspaceFolder->getModule(context.moduleName),
@@ -39,7 +73,8 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     options.hideTableKind = !context.showTableKinds;
     options.scope = subject.scope;
     options.maxTableLength = 0;
-    options.maxTypeLength = 0;
+    // Limit Luau's expansion before allocating the hover preview.
+    options.maxTypeLength = 8192;
 
     const std::string rawType = Luau::toString(subject.type, options);
     const auto& declarationTarget = subject.declaration;
@@ -57,8 +92,20 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     if (!fallbackTitle && !declarationTarget.name.empty())
         fallbackTitle = declarationTarget.name;
 
-    const std::string expandedType = getRichHoverTypeDefinition(subject.type, options);
-    const std::string declaration = makeDeclaration(subject.type, normalizeRichHoverType(subject.type, options), expandedType, declarationTarget, options);
+    auto renderedType = normalizeRichHoverType(subject.type, options);
+    const auto limit = configuration.hover.maxTypeDefinitionLength;
+    if (declarationTarget.kind == HoverDeclarationKind::Global && limit && renderedType.size() > *limit &&
+        renderedType.find(" where ") != std::string::npos)
+    {
+        auto compact = options;
+        compact.exhaustive = false;
+        compact.hideTableAliasExpansions = true;
+        renderedType = normalizeRichHoverType(subject.type, compact);
+    }
+    const std::string expandedType = Luau::is<Luau::ExternType, Luau::UnionType>(resolvedType)
+                                         ? getRichHoverTypeDefinition(subject.type, options)
+                                         : renderedType;
+    const std::string declaration = makeDeclaration(subject.type, renderedType, expandedType, declarationTarget, options);
     std::optional<Luau::Property> property;
     if (subject.property)
         property = *subject.property;
@@ -66,7 +113,7 @@ std::optional<lsp::Hover> LuduvoPlatform::handleTypeHover(const PlatformHoverCon
     RichHoverInput hoverInput{
         subject.type, declaration, documentationSymbol, std::move(property), documentation, fallbackTitle, directMemberInitializer, true};
     hoverInput.overloads = makeRichHoverOverloads(subject.type, declarationTarget, options, constrainedResources);
-    std::string rendered = renderRichHover(configuration.hover, analyzeRichHover(constrainedResources, hoverInput));
+    std::string rendered = renderRichHover(configuration.hover, analyzeRichHover(constrainedResources, hoverInput)) + provenance;
     if (schemas)
         rendered += stale + schemas->debug(context.moduleName, subject.node->asExpr(), subject.type);
     return lsp::Hover{{lsp::MarkupKind::Markdown, std::move(rendered)}};
@@ -84,10 +131,11 @@ std::optional<lsp::MarkupContent> LuduvoPlatform::handleCompletionDocumentation(
     std::optional<PrintedDocumentation> documentation;
     if (documentationSymbol)
         documentation =
-            getDocumentation(workspaceFolder->client->documentation, *documentationSymbol, &workspaceFolder->client->documentationMetadata);
+            workspaceFolder->documentationForSymbol(*documentationSymbol);
     if (configuration.hover.presentation != LuduvoHoverPresentation::Rich)
     {
-        const auto debug = schemas ? schemas->debug(context.moduleName, nullptr, *context.entry.type) : "";
+        const auto debug = documentationDebug(workspaceFolder, documentationSymbol) +
+                           (schemas ? schemas->debug(context.moduleName, nullptr, *context.entry.type) : "");
         if (documentation && documentation->deprecated)
             return lsp::MarkupContent{lsp::MarkupKind::Markdown, renderDocumentation(*documentation) + debug};
         if (debug.empty())
@@ -105,6 +153,7 @@ std::optional<lsp::MarkupContent> LuduvoPlatform::handleCompletionDocumentation(
     std::string rendered = renderRichHover(configuration.hover,
         analyzeRichHover(constrainedResources, RichHoverInput{*context.entry.type, Luau::toString(Luau::follow(*context.entry.type)),
                                                    documentationSymbol, std::move(property), documentation, context.name, false, false}));
+    rendered += documentationDebug(workspaceFolder, documentationSymbol);
     if (schemas)
         rendered += schemas->debug(context.moduleName, nullptr, *context.entry.type);
     return lsp::MarkupContent{lsp::MarkupKind::Markdown, std::move(rendered)};
@@ -118,9 +167,8 @@ bool LuduvoPlatform::isCompletionDeprecated(const Luau::ModuleName& moduleName, 
                                    : entry.documentationSymbol;
     if (!symbol)
         return false;
-    const auto& metadata = workspaceFolder->client->documentationMetadata;
-    const auto found = metadata.find(*symbol);
-    return found != metadata.end() && found->second.deprecated;
+    const auto* metadata = workspaceFolder->documentationMetadataForSymbol(*symbol);
+    return metadata && metadata->deprecated;
 }
 
 std::optional<lsp::MarkupContent> LuduvoPlatform::handleSignatureHelpDocumentation(const PlatformSignatureHelpDocumentationContext& context)
@@ -135,7 +183,7 @@ std::optional<lsp::MarkupContent> LuduvoPlatform::handleSignatureHelpDocumentati
     std::optional<PrintedDocumentation> documentation;
     if (documentationSymbol)
         documentation =
-            getDocumentation(workspaceFolder->client->documentation, *documentationSymbol, &workspaceFolder->client->documentationMetadata);
+            workspaceFolder->documentationForSymbol(*documentationSymbol);
     if (!documentation && !context.fallbackDocumentation.empty())
         documentation = PrintedDocumentation{context.fallbackDocumentation, std::nullopt};
 

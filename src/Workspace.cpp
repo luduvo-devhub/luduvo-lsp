@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <unordered_set>
 
 #include "LSP/Diagnostics.hpp"
 #include "LSP/DocumentationParser.hpp"
@@ -64,14 +65,15 @@ static bool isWorkspaceDiagnosticsEnabled(const Client* client, const ClientConf
     return client->getWorkspaceDiagnosticsToken() && config.diagnostics.workspace;
 }
 
-void WorkspaceFolder::updateTextDocument(const lsp::DocumentUri& uri, const lsp::DidChangeTextDocumentParams& params)
+std::vector<Luau::ModuleName> WorkspaceFolder::updateTextDocument(
+    const lsp::DocumentUri& uri, const lsp::DidChangeTextDocumentParams& params, bool deferDiagnostics)
 {
     LUAU_ASSERT(isReady);
 
     if (fileResolver.managedFiles.find(uri) == fileResolver.managedFiles.end())
     {
         client->log(logging::Level::Error, "workspace.definitions", "Text Document not loaded locally: " + uri.toString());
-        return;
+        return {};
     }
     auto& textDocument = fileResolver.managedFiles.at(uri);
     textDocument.update(params.contentChanges, params.textDocument.version);
@@ -88,27 +90,28 @@ void WorkspaceFolder::updateTextDocument(const lsp::DocumentUri& uri, const lsp:
 
     // In pull based diagnostics module, documentDiagnostics will update the necessary files
     // But if we are still using push-based diagnostics, we need to send updates
-    auto config = client->getConfiguration(rootUri);
-    if (!usingPullDiagnostics(client->capabilities))
-    {
-        // Convert the diagnostics report into a series of diagnostics published for each relevant file
-        auto diagnostics = documentDiagnostics(lsp::DocumentDiagnosticParams{{uri}}, /* cancellationToken= */ nullptr);
-        client->publishDiagnostics(lsp::PublishDiagnosticsParams{uri, params.textDocument.version, diagnostics.items});
+    if (!deferDiagnostics && !usingPullDiagnostics(client->capabilities))
+        publishEditDiagnostics(uri, params.textDocument.version, markedDirty);
+    return markedDirty;
+}
 
-        // Compute diagnostics for reverse dependencies
-        // TODO: should we put this inside documentDiagnostics so it works in the pull based model as well? (its a reverse BFS which is expensive)
-        if (config.diagnostics.includeDependents)
+void WorkspaceFolder::publishEditDiagnostics(const lsp::DocumentUri& uri, size_t version, const std::vector<Luau::ModuleName>& markedDirty)
+{
+    const auto config = client->getConfiguration(rootUri);
+    auto diagnostics = documentDiagnostics(lsp::DocumentDiagnosticParams{{uri}}, /* cancellationToken= */ nullptr);
+    client->publishDiagnostics(lsp::PublishDiagnosticsParams{uri, version, diagnostics.items});
+
+    if (config.diagnostics.includeDependents)
+    {
+        for (const auto& moduleName : markedDirty)
         {
-            for (auto& moduleName : markedDirty)
+            auto dirtyUri = fileResolver.getUri(moduleName);
+            if (dirtyUri != uri && diagnostics.relatedDocuments.find(dirtyUri) == diagnostics.relatedDocuments.end() &&
+                !isIgnoredFile(dirtyUri, config))
             {
-                auto dirtyUri = fileResolver.getUri(moduleName);
-                if (dirtyUri != uri && diagnostics.relatedDocuments.find(dirtyUri) == diagnostics.relatedDocuments.end() &&
-                    !isIgnoredFile(dirtyUri, config))
-                {
-                    auto dependencyDiags = documentDiagnostics(
-                        lsp::DocumentDiagnosticParams{{dirtyUri}}, /* cancellationToken=*/nullptr, /* allowUnmanagedFiles= */ true);
-                    client->publishDiagnostics(lsp::PublishDiagnosticsParams{dirtyUri, std::nullopt, dependencyDiags.items});
-                }
+                auto dependencyDiags = documentDiagnostics(
+                    lsp::DocumentDiagnosticParams{{dirtyUri}}, /* cancellationToken=*/nullptr, /* allowUnmanagedFiles= */ true);
+                client->publishDiagnostics(lsp::PublishDiagnosticsParams{dirtyUri, std::nullopt, dependencyDiags.items});
             }
         }
     }
@@ -226,6 +229,7 @@ void WorkspaceFolder::onDidChangeWatchedFiles(const std::vector<lsp::FileEvent>&
     std::vector<Luau::ModuleName> dirtyFiles;
     std::vector<Luau::ModuleName> deletedModules;
     std::vector<Uri> deletedFiles;
+    std::unordered_set<Luau::ModuleName> changedRequireTargets;
     bool pluginFileChanged = false;
 
     for (const auto& change : changes)
@@ -256,6 +260,24 @@ void WorkspaceFolder::onDidChangeWatchedFiles(const std::vector<lsp::FileEvent>&
 
             auto moduleName = fileResolver.getModuleName(change.uri);
 
+            if (change.type != lsp::FileChangeType::Changed)
+            {
+                const auto addRequireTargets = [&](const std::string& stem)
+                {
+                    for (const char* extension : {".lua", ".luau"})
+                    {
+                        const Uri candidate{change.uri.scheme, change.uri.authority, stem + extension};
+                        changedRequireTargets.insert(fileResolver.getModuleName(candidate));
+                        if (candidate.scheme == "file")
+                            changedRequireTargets.insert(fileResolver.getModuleName(Uri::file(candidate.fsPath())));
+                    }
+                };
+                addRequireTargets(change.uri.path.substr(0, change.uri.path.size() - change.uri.extension().size()));
+                if (isInitLuauFile(change.uri))
+                    if (auto directory = change.uri.parent())
+                        addRequireTargets(directory->path);
+            }
+
             if (change.type == lsp::FileChangeType::Deleted)
             {
                 // Fully erase the module from the frontend's caches (including `sourceNodes`, which
@@ -268,6 +290,8 @@ void WorkspaceFolder::onDidChangeWatchedFiles(const std::vector<lsp::FileEvent>&
             {
                 // Note: we should always mark as dirty, even if the file is ignored
                 frontend.markDirty(moduleName, &dirtyFiles);
+                if (change.type == lsp::FileChangeType::Created && !frontend.sourceNodes.count(moduleName) && !isIgnoredFile(change.uri, config))
+                    dirtyFiles.push_back(moduleName);
             }
         }
     }
@@ -278,12 +302,42 @@ void WorkspaceFolder::onDidChangeWatchedFiles(const std::vector<lsp::FileEvent>&
     if (!deletedModules.empty())
         frontend.clearModules(deletedModules);
 
+    std::vector<Luau::ModuleName> dirtyRequireUsers;
+    if (!changedRequireTargets.empty())
+        for (const auto& [name, trace] : frontend.requireTrace)
+            for (const auto& [target, _] : trace.requireList)
+                if (changedRequireTargets.count(target))
+                {
+                    // A missing require can have no reverse dependency node, or point to the .lua fallback.
+                    frontend.markDirty(name, &dirtyRequireUsers);
+                    break;
+                }
+    dirtyFiles.insert(dirtyFiles.end(), dirtyRequireUsers.begin(), dirtyRequireUsers.end());
+
     // Parse require graph for files if indexing enable
     if (config.index.enabled && appliedFirstTimeConfiguration)
         frontend.parseModules(dirtyFiles);
 
     // Clear the diagnostics for files in case it was not managed
     clearDiagnosticsForFiles(deletedFiles);
+
+    if (!dirtyRequireUsers.empty())
+    {
+        if (usingPullDiagnostics(client->capabilities))
+        {
+            // Without a workspace diagnostic stream, clearDiagnosticsForFiles already requested a refresh.
+            if (client->getWorkspaceDiagnosticsToken())
+                client->refreshWorkspaceDiagnostics();
+        }
+        else
+        {
+            std::sort(dirtyRequireUsers.begin(), dirtyRequireUsers.end());
+            dirtyRequireUsers.erase(std::unique(dirtyRequireUsers.begin(), dirtyRequireUsers.end()), dirtyRequireUsers.end());
+            for (const auto& name : dirtyRequireUsers)
+                if (auto document = fileResolver.getTextDocument(fileResolver.getUri(name)))
+                    pushDiagnostics(document->uri(), document->version());
+        }
+    }
 
     client->sendWorkDoneProgressEnd(kWatchedFilesProgressToken);
 }
@@ -362,6 +416,7 @@ void WorkspaceFolder::reloadPlugins()
 // NOTE: use `frontend.parse` if you do not care about typechecking
 Luau::CheckResult WorkspaceFolder::checkSimple(const Luau::ModuleName& moduleName, const LSPCancellationToken& cancellationToken)
 {
+    ensureDefinitionEnvironments(moduleName);
     logging::Operation operation("analysis", "analysis of " + moduleName);
     try
     {
@@ -389,6 +444,7 @@ Luau::CheckResult WorkspaceFolder::checkSimple(const Luau::ModuleName& moduleNam
 Luau::CheckResult WorkspaceFolder::checkStrict(
     const Luau::ModuleName& moduleName, const LSPCancellationToken& cancellationToken, bool forAutocomplete)
 {
+    ensureDefinitionEnvironments(moduleName);
     if (FFlag::LuauSolverV2)
         forAutocomplete = false;
 
@@ -420,7 +476,7 @@ static const char* kIndexProgressToken = "luau/indexFiles";
 void WorkspaceFolder::indexFiles(const ClientConfiguration& config)
 {
     LUAU_TIMETRACE_SCOPE("WorkspaceFolder::indexFiles", "LSP");
-    if (!config.index.enabled)
+    if (!config.index.enabled || !config.platform.featureEnabled("indexing"))
         return;
 
     if (isNullWorkspace())
@@ -640,8 +696,8 @@ static void persistDefinitionTypes(
         Luau::persist(type);
 }
 
-static Luau::LoadDefinitionFileResult loadDefinitionFileWithPrivateTypesExposed(Luau::Frontend& frontend, Luau::GlobalTypes& globals,
-    const Luau::ScopePtr& targetScope, const std::string& source, const std::string& packageName)
+static Luau::LoadDefinitionFileResult loadScopedDefinitionFile(Luau::Frontend& frontend, Luau::GlobalTypes& globals,
+    const Luau::ScopePtr& targetScope, const std::string& source, const std::string& packageName, bool exposePrivateTypes, bool extendScope)
 {
     Luau::SourceModule sourceModule;
     sourceModule.name = packageName;
@@ -662,13 +718,14 @@ static Luau::LoadDefinitionFileResult loadDefinitionFileWithPrivateTypesExposed(
     // Platform definition files describe a global environment. When explicitly enabled,
     // treat their top-level private type declarations as exports before type checking so
     // globals and aliases are cloned as one coherent public type graph.
-    for (Luau::AstStat* statement : sourceModule.root->body)
-    {
-        if (auto alias = statement->as<Luau::AstStatTypeAlias>())
-            alias->exported = true;
-        else if (auto typeFunction = statement->as<Luau::AstStatTypeFunction>())
-            typeFunction->exported = true;
-    }
+    if (exposePrivateTypes)
+        for (Luau::AstStat* statement : sourceModule.root->body)
+        {
+            if (auto alias = statement->as<Luau::AstStatTypeAlias>())
+                alias->exported = true;
+            else if (auto typeFunction = statement->as<Luau::AstStatTypeFunction>())
+                typeFunction->exported = true;
+        }
 
     auto prepareModuleScope = [&frontend](const Luau::ModuleName& name, const Luau::ScopePtr& scope)
     {
@@ -679,8 +736,8 @@ static Luau::LoadDefinitionFileResult loadDefinitionFileWithPrivateTypesExposed(
     Luau::InternalErrorReporter iceHandler{frontend.onInternalError, sourceModule.name};
     Luau::Frontend::Stats stats;
     Luau::ModulePtr checkedModule = Luau::check(sourceModule, Luau::Mode::Definition, {}, frontend.builtinTypes, Luau::NotNull{&iceHandler},
-        Luau::NotNull{&frontend.moduleResolver}, Luau::NotNull{frontend.fileResolver}, globals.globalScope, globals.globalTypeFunctionScope,
-        prepareModuleScope, frontend.options, {}, false, stats, frontend.writeJsonLog);
+        Luau::NotNull{&frontend.moduleResolver}, Luau::NotNull{frontend.fileResolver}, extendScope ? targetScope : globals.globalScope,
+        globals.globalTypeFunctionScope, prepareModuleScope, frontend.options, {}, false, stats, frontend.writeJsonLog);
 
     if (!checkedModule->errors.empty())
         return {false, std::move(parseResult), std::move(sourceModule), std::move(checkedModule)};
@@ -690,10 +747,10 @@ static Luau::LoadDefinitionFileResult loadDefinitionFileWithPrivateTypesExposed(
 }
 
 Luau::LoadDefinitionFileResult WorkspaceFolder::loadDefinitionFile(const std::string& packageName, const std::string& source,
-    std::optional<nlohmann::json> metadata, std::optional<Luau::ScopePtr> targetScope, bool exposePrivateTypes)
+    std::optional<nlohmann::json> metadata, std::optional<Luau::ScopePtr> targetScope, bool exposePrivateTypes, bool extendScope)
 {
-    auto result = targetScope && exposePrivateTypes
-                      ? loadDefinitionFileWithPrivateTypesExposed(frontend, frontend.globals, *targetScope, source, packageName)
+    auto result = targetScope && (exposePrivateTypes || extendScope)
+                      ? loadScopedDefinitionFile(frontend, frontend.globals, *targetScope, source, packageName, exposePrivateTypes, extendScope)
                   : targetScope ? frontend.loadDefinitionFile(frontend.globals, *targetScope, source, packageName, /* captureComments= */ true)
                                 : types::registerDefinitions(frontend, frontend.globals, packageName, source);
     if (!targetScope && !FFlag::LuauSolverV2)
@@ -771,18 +828,36 @@ void WorkspaceFolder::registerTypes(const std::vector<std::string>& disabledGlob
     frontend.applyBuiltinDefinitionToEnvironment("LSPPlugin", "LSPPlugin");
     client->sendTrace("workspace initialization: registering LSPPlugin environment COMPLETED");
 
-    if (const auto* documentation = platform->getBuiltinDocumentation())
-        parseDocumentationContents(documentation, "bundled platform documentation", client->documentation, client, /* overwriteExisting= */ false);
-
     auto platformDefinitionEnvironments = platform->getDefinitionEnvironments();
+    if (const auto* documentation = platform->getBuiltinDocumentation())
+        parseDocumentationContents(documentation, "bundled platform documentation", bundledDocumentation, client,
+            /* overwriteExisting= */ false, &bundledDocumentationMetadata);
     if (client->definitionsFiles.empty() && !platform->getBuiltinDefinitions() && platformDefinitionEnvironments.empty())
         client->log(logging::Level::Warning, "workspace.definitions", "No definitions file provided by client");
 
     const PlatformDefinitionConfiguration definitionConfiguration = platform->getDefinitionConfiguration();
-    PlatformDefinitionLoadResult loadResult =
-        PlatformDefinitionLoader(*this).load(definitionConfiguration, std::move(platformDefinitionEnvironments));
-    platform->setDefinitionEnvironmentsActive(loadResult.platformDefinitionsActive);
-    platform->reportDefinitionLoadWarnings(client, loadResult.platformWarnings);
+    const auto config = client->getConfiguration(rootUri);
+    const bool defer = loadDefinitionsOnDemand && FFlag::LuauSolverV2 && config.platform.type == LSPPlatformConfig::Luduvo &&
+                       config.platform.featureEnabled("definitions.loadOnDemand") && disabledGlobals.empty() && client->definitionsFiles.empty() &&
+                       definitionConfiguration.globalPolicy != PlatformGlobalDefinitionsPolicy::DefinitionFilesOnly &&
+                       !platformDefinitionEnvironments.empty() && platform->getRequirements(true).empty();
+    if (defer)
+    {
+        for (auto& environment : platformDefinitionEnvironments)
+        {
+            const auto name = environment.environmentName;
+            frontend.addEnvironment(name);
+            pendingDefinitionEnvironments.emplace(name, std::move(environment));
+        }
+        platform->setDefinitionEnvironmentsActive(true);
+    }
+    else
+    {
+        PlatformDefinitionLoadResult loadResult =
+            PlatformDefinitionLoader(*this).load(definitionConfiguration, std::move(platformDefinitionEnvironments));
+        platform->setDefinitionEnvironmentsActive(loadResult.platformDefinitionsActive);
+        platform->reportDefinitionLoadWarnings(client, loadResult.platformWarnings);
+    }
 
     if (!disabledGlobals.empty())
     {
@@ -796,6 +871,53 @@ void WorkspaceFolder::registerTypes(const std::vector<std::string>& disabledGlob
     Luau::freeze(frontend.globals.globalTypes);
     if (!FFlag::LuauSolverV2)
         Luau::freeze(frontend.globalsForAutocomplete.globalTypes);
+}
+
+void WorkspaceFolder::ensureDefinitionEnvironments(const Luau::ModuleName& moduleName)
+{
+    if (pendingDefinitionEnvironments.empty())
+        return;
+    frontend.parse(moduleName);
+    std::vector<Luau::ModuleName> pending{moduleName};
+    std::unordered_set<Luau::ModuleName> visited{moduleName};
+    std::vector<std::string> required;
+    for (size_t i = 0; i < pending.size(); ++i)
+    {
+        const auto source = frontend.getSourceModule(pending[i]);
+        if (source && source->environmentName && pendingDefinitionEnvironments.count(*source->environmentName))
+            if (std::find(required.begin(), required.end(), *source->environmentName) == required.end())
+                required.push_back(*source->environmentName);
+        if (const auto node = frontend.sourceNodes.find(pending[i]); node != frontend.sourceNodes.end())
+            for (const auto& dependency : node->second->requireSet)
+                if (visited.insert(dependency).second)
+                    pending.push_back(dependency);
+    }
+    if (required.empty())
+        return;
+
+    auto& arena = frontend.globals.globalTypes;
+    struct UnfrozenArena
+    {
+        Luau::TypeArena& arena;
+        explicit UnfrozenArena(Luau::TypeArena& arena)
+            : arena(arena)
+        {
+            Luau::unfreeze(arena);
+        }
+        ~UnfrozenArena()
+        {
+            Luau::freeze(arena);
+        }
+    } editing(arena);
+
+    PlatformDefinitionLoader loader(*this);
+    std::vector<std::string> warnings;
+    for (const auto& name : required)
+    {
+        auto environment = pendingDefinitionEnvironments.extract(name);
+        loader.loadEnvironment(environment.mapped(), frontend.getEnvironmentScope(name), warnings);
+    }
+    platform->reportDefinitionLoadWarnings(client, warnings);
 }
 
 void WorkspaceFolder::lazyInitialize()

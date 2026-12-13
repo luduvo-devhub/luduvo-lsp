@@ -135,6 +135,9 @@ static std::string computeBytecodeOutput(const Luau::ModuleName& moduleName, con
 
 lsp::CompilerRemarksResult WorkspaceFolder::bytecode(const lsp::BytecodeParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("compiler.bytecode"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)
@@ -146,6 +149,9 @@ lsp::CompilerRemarksResult WorkspaceFolder::bytecode(const lsp::BytecodeParams& 
 
 lsp::CompilerRemarksResult WorkspaceFolder::compilerRemarks(const lsp::CompilerRemarksParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("compiler.remarks"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)
@@ -157,6 +163,9 @@ lsp::CompilerRemarksResult WorkspaceFolder::compilerRemarks(const lsp::CompilerR
 
 lsp::CodegenResult WorkspaceFolder::codeGen(const lsp::CodegenParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("compiler.codegen"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     if (!textDocument)

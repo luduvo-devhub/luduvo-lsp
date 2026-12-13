@@ -272,7 +272,7 @@ bool ContextLogProcessor::ingestCommandLine(const std::string& line, std::string
                     if (session != studioSessions.end() && session->second.projectDirectory)
                         for (const auto& projectId : projectsInDirectory(*session->second.projectDirectory))
                         {
-                            clearStudioHandles(store, projectId);
+                            clearStudioContext(store, projectId);
                             liveCaptures.erase(projectId);
                         }
                     studioSessions.erase(record->pid);
@@ -418,7 +418,7 @@ void ContextLogProcessor::invalidateJournal()
     studioSessions.clear();
     studioCommands.clear();
     for (const auto& [projectId, _] : liveCaptures)
-        clearStudioHandles(store, projectId);
+        clearStudioContext(store, projectId);
     liveCaptures.clear();
     staleLiveProjects("The command log contains unrecognized data; world changes may have been lost");
 }
@@ -566,9 +566,9 @@ void ContextLogProcessor::pollStudio()
     const auto catalog = store.load();
     if (!catalog)
         return;
-    const auto active = store.liveProjectIds();
+    const auto active = store.liveStudioProjects();
     std::map<std::string, ProcessIdentity> eligible;
-    for (const auto& id : active)
+    for (const auto& [id, _] : active)
     {
         const auto project = catalog->projects.find(id);
         if (project == catalog->projects.end())
@@ -585,7 +585,7 @@ void ContextLogProcessor::pollStudio()
             ++capture;
         else
         {
-            clearStudioHandles(store, capture->first);
+            clearStudioContext(store, capture->first);
             capture = liveCaptures.erase(capture);
         }
     }
@@ -598,13 +598,15 @@ void ContextLogProcessor::pollStudio()
         next = eligible.begin();
     lastStudioProject = next->first;
     const auto& project = catalog->projects.at(next->first);
-    if (const auto handles = captureStudioHandles(project, next->second))
+    const auto saved = store.loadWorld(project.id);
+    const auto apiLevel = saved ? saved->scriptApiLevel.value_or(0) : 0;
+    if (auto snapshot = captureStudioContext(project, next->second, apiLevel, active.at(project.id)))
     {
-        publishStudioHandles(store, project, next->second, *handles);
+        publishStudioContext(store, project, next->second, std::move(*snapshot));
         liveCaptures.insert_or_assign(project.id, next->second);
     }
     else if (liveCaptures.erase(project.id))
-        clearStudioHandles(store, project.id);
+        clearStudioContext(store, project.id);
 #endif
 }
 

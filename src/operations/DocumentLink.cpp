@@ -32,6 +32,9 @@ struct FindRequireVisitor : public Luau::AstVisitor
 
 std::vector<lsp::DocumentLink> WorkspaceFolder::documentLink(const lsp::DocumentLinkParams& params)
 {
+    if (!client->getConfiguration(rootUri).platform.featureEnabled("navigation.documentLinks"))
+        return {};
+
     auto moduleName = fileResolver.getModuleName(params.textDocument.uri);
     auto textDocument = fileResolver.getTextDocument(params.textDocument.uri);
     std::vector<lsp::DocumentLink> result{};

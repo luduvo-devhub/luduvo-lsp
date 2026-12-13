@@ -393,7 +393,7 @@ std::optional<HoverSubject> resolveHoverSubject(WorkspaceFolder& workspace, cons
     {
         const auto lookup = [&](const Luau::DocumentationSymbol& symbol) -> std::optional<PrintedDocumentation>
         {
-            auto entry = getDocumentation(workspace.client->documentation, symbol, &workspace.client->documentationMetadata);
+            auto entry = workspace.documentationForSymbol(symbol);
             if (entry && (!entry->markdown.empty() || entry->learnMoreLink || entry->readOnly || entry->deprecated ||
                              !entry->deprecation.empty() || !entry->documentedDefault.empty() || !entry->notes.empty() ||
                              !entry->codeSample.empty()))

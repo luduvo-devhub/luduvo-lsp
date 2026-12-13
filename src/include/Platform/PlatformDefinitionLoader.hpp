@@ -22,8 +22,13 @@ class PlatformDefinitionLoader
 {
     WorkspaceFolder& workspace;
 
+    bool loadCandidates(const PlatformDefinitionEnvironment& environment, const Luau::ScopePtr& targetScope,
+        std::vector<std::string>& warnings, bool extendScope);
+
 public:
     explicit PlatformDefinitionLoader(WorkspaceFolder& workspace);
 
+    bool loadEnvironment(
+        const PlatformDefinitionEnvironment& environment, const Luau::ScopePtr& targetScope, std::vector<std::string>& warnings);
     PlatformDefinitionLoadResult load(const PlatformDefinitionConfiguration& configuration, std::vector<PlatformDefinitionEnvironment> environments);
 };
