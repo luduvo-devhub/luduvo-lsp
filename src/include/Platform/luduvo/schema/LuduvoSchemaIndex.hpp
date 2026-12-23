@@ -9,7 +9,7 @@
 
 namespace luduvo
 {
-constexpr int kSchemaIndexFormatVersion = 6;
+constexpr int kSchemaIndexFormatVersion = 7;
 struct SchemaField
 {
     std::string name;
@@ -44,13 +44,15 @@ struct ComponentSchema
     unsigned line = 0;
     Form form = Form::Unknown;
     std::string scope;
+    bool singleton = false;
     std::optional<SchemaField> value;
     std::vector<SchemaField> fields;
+    std::map<std::string, std::vector<SchemaField>> signals;
 };
 NLOHMANN_JSON_SERIALIZE_ENUM(ComponentSchema::Form,
     {{ComponentSchema::Form::Unknown, "unknown"}, {ComponentSchema::Form::Tag, "tag"}, {ComponentSchema::Form::Value, "value"},
         {ComponentSchema::Form::Record, "record"}})
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ComponentSchema, name, line, form, scope, value, fields)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ComponentSchema, name, line, form, scope, singleton, value, fields, signals)
 
 struct NetDeclaration
 {

@@ -181,6 +181,8 @@ Luau::TypeId SchemaTypes::valueType(const std::string& name)
         return builtins->numberType;
     if (name == "boolean")
         return builtins->booleanType;
+    if (name.size() > 1 && name.back() == '?')
+        return arena.addType(Luau::UnionType{{valueType(name.substr(0, name.size() - 1)), builtins->nilType}});
     if (name.size() > 2 && name.front() == '{' && name.back() == '}')
     {
         Luau::TableType array;
@@ -327,13 +329,16 @@ Luau::TypeId SchemaTypes::combinedTable(const std::set<std::string>& names)
     tables[key] = result;
     return result;
 }
-static std::optional<Luau::TypeId> instantiateComponentType(Luau::TypeArena& arena, const Luau::TypeFun& type, Luau::TypeId value)
+static std::optional<Luau::TypeId> instantiateComponentType(
+    Luau::TypeArena& arena, const Luau::TypeFun& type, std::initializer_list<Luau::TypeId> arguments)
 {
-    if (type.typeParams.empty())
+    if (type.typeParams.size() < arguments.size())
         return std::nullopt;
     Luau::ApplyTypeFunction instantiate{&arena};
-    instantiate.typeArguments[type.typeParams.front().ty] = value;
-    for (size_t i = 1; i < type.typeParams.size(); ++i)
+    size_t i = 0;
+    for (const auto argument : arguments)
+        instantiate.typeArguments[type.typeParams[i++].ty] = argument;
+    for (; i < type.typeParams.size(); ++i)
     {
         const auto& parameter = type.typeParams[i];
         if (!parameter.defaultValue)
@@ -344,6 +349,16 @@ static std::optional<Luau::TypeId> instantiateComponentType(Luau::TypeArena& are
         instantiate.typeArguments[parameter.ty] = *argument;
     }
     return instantiate.substitute(type.type);
+}
+
+static std::optional<Luau::TypeId> instantiateComponentSignal(
+    Luau::TypeArena& arena, const Luau::TypeFun& signal, std::vector<Luau::TypeId> payload)
+{
+    if (!signal.typeParams.empty() || signal.typePackParams.size() != 1)
+        return std::nullopt;
+    Luau::ApplyTypeFunction instantiate{&arena};
+    instantiate.typePackArguments[signal.typePackParams.front().tp] = arena.addTypePack(std::move(payload));
+    return instantiate.substitute(signal.type);
 }
 
 Luau::TypeId SchemaTypes::componentNamespace(Luau::TypeId original, bool clientScript)
@@ -361,6 +376,21 @@ Luau::TypeId SchemaTypes::componentNamespace(Luau::TypeId original, bool clientS
         if (field.optional)
             type = arena.addType(Luau::UnionType{{type, builtins->nilType}});
         return type;
+    };
+    const auto fieldHandleType = [&](const SchemaField& field, bool singleton)
+    {
+        const auto type = fieldType(field);
+        // Custom optional and numeric fields are rejected by Tween.Play. A custom Vector2 field takes a Vector3 target.
+        if (!field.optional && field.type == "Vector2")
+            if (const auto handle = environment->lookupType(singleton ? "TweenOptSingletonField" : "TweenOptComponentField"))
+                if (const auto specialized = instantiateComponentType(arena, *handle, {type, valueType("Vector3")}))
+                    return specialized;
+        if (!field.optional && (field.type == "Vector3" || field.type == "Color" || field.type == "Rotation"))
+            if (const auto handle = environment->lookupType(singleton ? "TweenSingletonField" : "TweenComponentField"))
+                if (const auto specialized = instantiateComponentType(arena, *handle, {type}))
+                    return specialized;
+        const auto handle = environment->lookupType(singleton ? "SingletonField" : "ComponentField");
+        return handle ? instantiateComponentType(arena, *handle, {type}) : std::nullopt;
     };
     for (const auto& [name, component] : visibleComponentSchemas(*project, clientScript))
     {
@@ -380,25 +410,46 @@ Luau::TypeId SchemaTypes::componentNamespace(Luau::TypeId original, bool clientS
             value = arena.addType(std::move(record));
         }
 
-        auto specialized = instantiateComponentType(arena, *handle, value);
+        auto specialized = instantiateComponentType(arena, *handle, {value});
+        if (component && component->form == ComponentSchema::Form::Tag)
+            if (const auto tag = environment->lookupType("TagComponent"))
+                if (const auto signal = environment->lookupType("ComponentSignal"))
+                    if (const auto emptySignal = instantiateComponentSignal(arena, *signal, {}))
+                        if (const auto tagType = instantiateComponentType(arena, *tag, {*emptySignal}))
+                            specialized = tagType;
         if (!specialized)
             continue;
-        if (component && component->form == ComponentSchema::Form::Record)
-        {
-            const auto fieldHandle = environment->lookupType("ComponentField");
-            const auto table = Luau::get<Luau::TableType>(Luau::follow(*specialized));
-            if (fieldHandle && table)
+        if (component)
+            if (const auto table = Luau::get<Luau::TableType>(Luau::follow(*specialized)))
             {
                 auto fields = *table;
                 for (const auto& field : component->fields)
                     if (!fields.props.count(field.name))
-                        if (const auto type = instantiateComponentType(arena, *fieldHandle, fieldType(field)))
+                        if (const auto type = fieldHandleType(field, component->singleton))
                             fields.props.emplace(field.name, Luau::Property::readonly(*type));
-                specialized = arena.addType(std::move(fields));
+
+                if (component->form == ComponentSchema::Form::Value && component->value)
+                    if (const auto type = fieldHandleType(*component->value, component->singleton))
+                        if (const auto scalar = Luau::get<Luau::TableType>(Luau::follow(*type)))
+                            for (const auto* trait : {"_in", "_tween"})
+                                if (const auto property = scalar->props.find(trait); property != scalar->props.end())
+                                    fields.props.try_emplace(trait, property->second);
+
+                if (const auto signal = environment->lookupType("DeclaredSignal"))
+                    for (const auto& [signalName, arguments] : component->signals)
+                    {
+                        std::vector<Luau::TypeId> payload;
+                        for (const auto& argument : arguments)
+                            payload.push_back(fieldType(argument));
+                        if (const auto type = instantiateComponentSignal(arena, *signal, std::move(payload)))
+                            fields.props.try_emplace(signalName, Luau::Property::readonly(*type));
+                    }
+                if (fields.props.size() != table->props.size())
+                    specialized = arena.addType(std::move(fields));
             }
-        }
         auto property = Luau::Property::readonly(*specialized);
-        property.tags.push_back(kProjectComponent);
+        if (!component || !component->singleton)
+            property.tags.push_back(kProjectComponent);
         extended.props.emplace(name, std::move(property));
     }
     auto result = extended.props.size() == base->props.size() ? original : arena.addType(std::move(extended));

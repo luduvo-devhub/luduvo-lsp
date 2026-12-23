@@ -26,12 +26,13 @@ struct ContextProject
     std::string staleReason;
     std::vector<std::string> declaredScripts;
     std::vector<std::string> autorunScripts;
+    std::vector<std::string> sourceScripts;
     std::vector<std::string> worldScripts;
     std::vector<std::string> attachedScripts;
     std::vector<std::string> scripts;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ContextProject, id, name, directory, snapshotPath, dumpPath, updatedAtUnixMs, fresh, staleReason,
-    worldGeneration, instanceCount, scriptAttachmentCount, declaredScripts, autorunScripts, worldScripts, attachedScripts, scripts)
+    worldGeneration, instanceCount, scriptAttachmentCount, declaredScripts, autorunScripts, sourceScripts, worldScripts, attachedScripts, scripts)
 
 struct ContextCatalog
 {

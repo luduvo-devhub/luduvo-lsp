@@ -91,19 +91,27 @@ ProjectFileInspectionResult inspectProjectFiles(const std::string& path, std::op
     if (configuredProjectName)
         result.name = *configuredProjectName;
 
-    const std::filesystem::path autorun = directory / "scripts" / "autorun";
-    if (std::filesystem::is_directory(autorun, filesystemError))
+    const std::filesystem::path scripts = directory / "scripts";
+    const std::string autorunPrefix = normalizeContextPath((scripts / "autorun").generic_u8string()) + "/";
+    if (std::filesystem::is_directory(scripts, filesystemError))
     {
-        for (std::filesystem::recursive_directory_iterator iterator(autorun, filesystemError), end; iterator != end && !filesystemError;
+        for (std::filesystem::recursive_directory_iterator iterator(scripts, filesystemError), end; iterator != end && !filesystemError;
             iterator.increment(filesystemError))
         {
             if (!iterator->is_regular_file(filesystemError) || filesystemError || !isLuauFile(iterator->path()))
                 continue;
-            ++result.autorunScriptCount;
-            result.autorunScripts.push_back(normalizeContextPath(iterator->path().generic_u8string()));
+            const std::string script = normalizeContextPath(iterator->path().generic_u8string());
+            if (script.compare(0, autorunPrefix.size(), autorunPrefix) == 0)
+            {
+                ++result.autorunScriptCount;
+                result.autorunScripts.push_back(script);
+            }
+            else
+                result.sourceScripts.push_back(script);
         }
     }
     result.scripts = result.declaredScripts;
+    result.scripts.insert(result.scripts.end(), result.sourceScripts.begin(), result.sourceScripts.end());
     result.scripts.insert(result.scripts.end(), result.autorunScripts.begin(), result.autorunScripts.end());
     std::sort(result.scripts.begin(), result.scripts.end());
     result.scripts.erase(std::unique(result.scripts.begin(), result.scripts.end()), result.scripts.end());
@@ -196,6 +204,8 @@ static ContextInspectionResult inspectScript(const std::string& path, const std:
             {
                 if (containsPath(projectFiles.project->declaredScripts, normalizedPath))
                     sources.insert("projectAsset");
+                if (containsPath(projectFiles.project->sourceScripts, normalizedPath))
+                    sources.insert("projectScripts");
                 if (containsPath(projectFiles.project->autorunScripts, normalizedPath))
                     sources.insert("autorun");
             }

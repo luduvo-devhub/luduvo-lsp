@@ -207,6 +207,7 @@ static void rebuildProjectScripts(ContextProject& project)
     std::set<std::string> scripts;
     scripts.insert(project.declaredScripts.begin(), project.declaredScripts.end());
     scripts.insert(project.autorunScripts.begin(), project.autorunScripts.end());
+    scripts.insert(project.sourceScripts.begin(), project.sourceScripts.end());
     scripts.insert(project.worldScripts.begin(), project.worldScripts.end());
     scripts.insert(project.attachedScripts.begin(), project.attachedScripts.end());
     project.scripts.assign(scripts.begin(), scripts.end());
@@ -336,6 +337,7 @@ ContextStoreResult ContextStore::updateProjectFiles(const std::string& projectDi
     project.updatedAtUnixMs = unixTimeMilliseconds();
     project.declaredScripts = inspected.project->declaredScripts;
     project.autorunScripts = inspected.project->autorunScripts;
+    project.sourceScripts = inspected.project->sourceScripts;
     rebuildProjectScripts(project);
     ContextStoreResult saved = save(*catalog);
     saved.projectId = id;

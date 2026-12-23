@@ -80,6 +80,7 @@ public:
     void handleSignatureHelp(const PlatformSignatureHelpContext& context) override;
     lsp::DocumentColorResult documentColor(const PlatformDocumentColorContext& context) override;
     lsp::ColorPresentationResult colorPresentation(const PlatformColorPresentationContext& context) override;
+    void onDidChangeWatchedFiles(const lsp::FileEvent& change) override;
     void onDidOpenTextDocument(const lsp::DocumentUri& uri) override;
     void onDidCloseTextDocument(const lsp::DocumentUri& uri) override;
     void onDidChangeTextDocument(const lsp::DocumentUri& uri) override;

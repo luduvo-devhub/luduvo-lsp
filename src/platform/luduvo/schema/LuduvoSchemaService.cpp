@@ -643,8 +643,14 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
     SchemaSyntax syntax(source.root);
     const auto capture = snapshots.find(project->projectId);
     const auto* snapshot = capture == snapshots.end() ? nullptr : &capture->second;
-    const auto module = workspace.getModule(source.name);
+    const auto module = workspace.getModule(source.name, /* forAutocomplete= */ true);
     const bool strictEntities = modernApi && module && module->getModuleScope()->lookupType("Entity") && !module->getModuleScope()->lookupType("Instance");
+    const auto isEntity = [&](const Luau::AstExpr* expression)
+    {
+        const auto type = strictEntities ? module->astTypes.find(expression) : nullptr;
+        const auto entity = type ? Luau::get<Luau::ExternType>(Luau::follow(*type)) : nullptr;
+        return entity && entity->name == "Entity";
+    };
     const auto children = [&](const std::set<uint64_t>& parents, std::string_view name)
     {
         std::set<uint64_t> result;
@@ -1051,16 +1057,28 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
                 if (componentName)
                 {
                     const auto found = components.find(*componentName);
-                    if (found != components.end() && found->second && found->second->form == ComponentSchema::Form::Record)
+                    const auto resolved = receiver ? syntax.value(receiver) : nullptr;
+                    const bool componentHandle = resolved && resolved->is<Luau::AstExprCall>();
+                    if (found != components.end() && found->second && (!found->second->singleton || componentHandle))
+                    {
                         for (const auto& field : found->second->fields)
                         {
                             result.insert(field.name);
                             resourceOrigins[field.name] = provider;
                         }
+                        if (componentHandle)
+                            for (const auto& [name, _] : found->second->signals)
+                            {
+                                result.insert(name);
+                                resourceOrigins[name] = provider;
+                            }
+                    }
                 }
                 else
-                    for (const auto& [name, _] : components)
+                    for (const auto& [name, schema] : components)
                     {
+                        if (schema && schema->singleton && receiver && isEntity(receiver))
+                            continue;
                         result.insert(name);
                         resourceOrigins[name] = provider;
                     }
@@ -1264,10 +1282,17 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
             location = index->index->location;
             bracket = true;
         }
-        if (const auto index = (*it)->as<Luau::AstExprIndexName>(); index && index->op == '.' && index->indexLocation.containsClosed(position))
+        if (const auto index = (*it)->as<Luau::AstExprIndexName>(); index && index->op == '.')
         {
-            receiver = index->expr;
-            location = index->indexLocation;
+            const Luau::Position afterDot{index->opPosition.line, index->opPosition.column + 1};
+            // A missing member may have its parser location at the start of the next token.
+            const bool missingName = index->index == Luau::kParseNameError && position.line == afterDot.line &&
+                                     afterDot <= position && position <= index->indexLocation.begin;
+            if (index->indexLocation.containsClosed(position) || missingName)
+            {
+                receiver = index->expr;
+                location = missingName ? Luau::Location{position, position} : index->indexLocation;
+            }
         }
         if (!receiver)
             continue;
@@ -1277,12 +1302,6 @@ void SchemaService::complete(const TextDocument& document, const Luau::SourceMod
         const auto member = resolvedReceiver ? resolvedReceiver->as<Luau::AstExprIndexName>() : nullptr;
         if (!symbol || bindings.resolveResourceTargets(*symbol, LuduvoBindingTargetKind::Member).empty())
         {
-            const auto isEntity = [&](const Luau::AstExpr* expression)
-            {
-                const auto actual = strictEntities ? module->astTypes.find(expression) : nullptr;
-                const auto entity = actual ? Luau::get<Luau::ExternType>(Luau::follow(*actual)) : nullptr;
-                return entity && entity->name == "Entity";
-            };
             if (isEntity(receiver))
                 symbol = "Entity";
             else if (member && isEntity(member->expr))

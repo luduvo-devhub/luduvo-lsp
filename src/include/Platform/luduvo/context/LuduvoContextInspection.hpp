@@ -21,6 +21,7 @@ struct ProjectFileInspection
     std::map<std::string, size_t> assetTypes;
     std::vector<std::string> declaredScripts;
     std::vector<std::string> autorunScripts;
+    std::vector<std::string> sourceScripts;
     std::vector<std::string> scripts;
     std::vector<std::string> missingScripts;
 };

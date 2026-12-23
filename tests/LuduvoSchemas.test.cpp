@@ -115,23 +115,34 @@ TEST_CASE("component schema extraction preserves value, record and tag forms")
 {
     const auto script = extractScriptSchema("components.server.luau", R"(
         local define = World.DefineComponent
-        define("Ammo", 30)
-        define("AmmoData", { Count = 30, Owner = Field.Optional("") }, { Scope = "Server" })
+        define("Ammo", -30)
+        define("AmmoData", { Count = 30, Owner = Field.Optional("") }, {
+            Scope = "Server", Singleton = true,
+            Signals = { Empty = { Field.Arg("amount", 0), Field.Arg("reason", "") } },
+        })
         define("Lootable")
         define("Enabled", false)
+        define("Empty", {})
     )");
     const auto restored = nlohmann::json(script).get<ScriptSchema>();
-    REQUIRE(restored.components.size() == 4);
+    REQUIRE(restored.components.size() == 5);
     REQUIRE(restored.components[0].value);
     CHECK(restored.components[0].value->type == "number");
     CHECK(restored.components[1].form == ComponentSchema::Form::Record);
     CHECK(restored.components[1].scope == "Server");
+    CHECK(restored.components[1].singleton);
+    const auto& parameters = restored.components[1].signals.at("Empty");
+    REQUIRE(parameters.size() == 2);
+    CHECK(parameters[0].name == "amount");
+    CHECK(parameters[0].type == "number");
+    CHECK(parameters[1].type == "string");
     REQUIRE(restored.components[1].fields.size() == 2);
     CHECK(restored.components[1].fields[1].optional);
     CHECK(restored.components[2].form == ComponentSchema::Form::Tag);
     CHECK(restored.components[3].form == ComponentSchema::Form::Value);
     REQUIRE(restored.components[3].value);
     CHECK(restored.components[3].value->type == "boolean");
+    CHECK(restored.components[4].form == ComponentSchema::Form::Tag);
 
     ProjectSchemas project;
     project.scripts.emplace(script.path, restored);
@@ -147,9 +158,18 @@ TEST_CASE("component handles carry their field types into Luau query generics")
     CHECK(bindings.resolveResourceTargets("game.World.Query", LuduvoBindingTargetKind::CallArgument, 0).empty());
 
     const auto definitions = R"(
+        export type Vector3 = { X: number, Y: number, Z: number }
+        export type Vector2 = { X: number, Y: number }
+        declare Vector3: { Zero: Vector3 }
+        declare Vector2: { Zero: Vector2 }
         export type Column<T> = { [number]: T }
         export type Component<T, Col = Column<T>> = { read _val: T, read _col: Col }
         export type ComponentField<T> = { read _val: T, read _col: Column<T> }
+        export type SingletonField<T> = { read _val: T, read _col: Column<T>, read Singleton: true }
+        export type TweenOptComponentField<T, In> = { read _val: T, write _in: In, read _tween: true }
+        export type TweenComponentField<T> = TweenOptComponentField<T, T>
+        export type TweenSingletonField<T> = { read _val: T, write _in: T, read _tween: true, read Singleton: true }
+        export type DeclaredSignal<T...> = { Fire: (self: DeclaredSignal<T...>, T...) -> () }
         declare extern type ComponentNamespace with
             read Builtin: Component<number>
         end
@@ -164,6 +184,12 @@ TEST_CASE("component handles carry their field types into Luau query generics")
         World.DefineComponent("AmmoData", { Count = 30 })
         World.DefineComponent("Enabled", false)
         World.DefineComponent("Lootable")
+        World.DefineComponent("Balance", -50)
+        World.DefineComponent("Velocity", Vector3.Zero)
+        World.DefineComponent("Offset", { Planar = Vector2.Zero })
+        World.DefineComponent("Stats", { Count = 0, Position = Vector3.Zero }, {
+            Singleton = true, Signals = { Reset = { Field.Arg("count", 0), Field.Arg("reason", "") } },
+        })
     )");
     std::shared_ptr<SchemaTypes> types;
     fixture.workspace.frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr& scope, bool)
@@ -182,6 +208,13 @@ TEST_CASE("component handles carry their field types into Luau query generics")
         Prefabs.Spawn("Model", { AmmoData = {} })
         World.Spawn({ AmmoData = { Count = "bad" } })
         local directField: number = Component.AmmoData.Count._val
+        local balance: number = Component.Balance._val
+        local singleton: true = Component.Stats.Count.Singleton
+        local singletonTween: true = Component.Stats.Position._tween
+        local scalarTween: true = Component.Velocity._tween
+        local planar: Vector2 = Component.Offset.Planar._val
+        Component.Offset.Planar._in = Vector3.Zero
+        Component.Stats.Reset:Fire(12, "reset")
     )");
     auto result = fixture.workspace.checkStrict(fixture.workspace.fileResolver.getModuleName(file), nullptr);
     INFO(getErrors(result));
@@ -196,6 +229,12 @@ TEST_CASE("component handles carry their field types into Luau query generics")
     params.position = position;
     const auto items = fixture.workspace.completion(params, nullptr);
     CHECK(std::any_of(items.begin(), items.end(), [](const auto& item) { return item.label == "Count"; }));
+
+    const auto [signalSource, signalPosition] = sourceWithMarker("local signal = Component.Stats.Re|");
+    params.textDocument = {fixture.newDocument("signal.server.luau", signalSource)};
+    params.position = signalPosition;
+    const auto signals = fixture.workspace.completion(params, nullptr);
+    CHECK(std::any_of(signals.begin(), signals.end(), [](const auto& item) { return item.label == "Reset"; }));
 }
 
 TEST_CASE("handle_reads_support_immutable_aliases_and_ignore_writes_or_shadowed_globals")
@@ -794,6 +833,11 @@ TEST_CASE("project_resource_completion_looks_up_children_attributes_and_tags")
     if (strictEntities)
     {
         CHECK(labels("local count = self.AmmoData.|") == std::set<std::string>{"Count"});
+        CHECK(labels("local function use(target: Entity)\n    local value = target.|\nend").count("AmmoData"));
+        CHECK(labels("local function use(target: Entity)\n    local value = target.Am|moData -- existing member\nend").count("AmmoData"));
+        CHECK(labels("local function use(target: Entity)\n    local value = target.AmmoData.|\nend") == std::set<std::string>{"Count"});
+        CHECK(labels("local spec = World.DefineComponent('TimerData', {}, { Signals = { Reset = {} } }); local signal = spec.Re|") ==
+            std::set<std::string>{"Reset"});
         CHECK(labels("local spec = World.DefineComponent('TimerData', { Elapsed = 0 }); local elapsed = spec.|") ==
             std::set<std::string>{"Elapsed"});
         CHECK(labels("local view = self[\"AmmoData\"]; local count = view[\"|\"]") == std::set<std::string>{"Count"});

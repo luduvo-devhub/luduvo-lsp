@@ -453,6 +453,23 @@ TEST_CASE("project inspection shares script discovery with context updates")
     const auto catalog = store.load();
     REQUIRE(catalog);
     CHECK_EQ(catalog->projects.at(*updated.projectId).scripts, inspected.report->at("scripts").get<std::vector<std::string>>());
+
+    const std::string original = temp.write_child("project/scripts/Components/Original.luau", "return {}");
+    const std::string renamed = (std::filesystem::u8path(original).parent_path() / "Renamed.luau").generic_u8string();
+    luduvo::ContextProvider provider(temp.path() + "/state", projectDirectory.generic_u8string());
+    REQUIRE(provider.updateProjectFiles().success);
+    CHECK(provider.findForScript(original).size() == 1);
+    CHECK(provider.findForScript(renamed).empty());
+    std::filesystem::rename(std::filesystem::u8path(original), std::filesystem::u8path(renamed));
+    REQUIRE(provider.updateProjectFiles().success);
+    CHECK(provider.findForScript(original).empty());
+    const auto candidates = provider.findForScript(renamed);
+    REQUIRE(candidates.size() == 1);
+    CHECK(candidates.front().project.id == *updated.projectId);
+    CHECK(candidates.front().project.declaredScripts == catalog->projects.at(*updated.projectId).declaredScripts);
+    std::filesystem::remove(std::filesystem::u8path(renamed));
+    REQUIRE(provider.updateProjectFiles().success);
+    CHECK(provider.findForScript(renamed).empty());
 }
 
 TEST_CASE("stored projects can be inspected by name or ID")
@@ -562,7 +579,9 @@ row 1 nid 299 entity 38654707543 parent 0 name Named Part type 27c80 shape 3 pos
     REQUIRE(store.updateWorld(std::move(*reduced.snapshot), "Example Project", projectRoot.generic_u8string()).success);
     const auto reconciledCatalog = store.load(&error);
     REQUIRE(reconciledCatalog);
-    CHECK_EQ(reconciledCatalog->projects.at(*world.projectId).scripts.size(), 2);
+    const auto& reconciled = reconciledCatalog->projects.at(*world.projectId);
+    CHECK_EQ(reconciled.scripts.size(), 3);
+    CHECK_EQ(reconciled.worldScripts.size(), 1);
     CHECK_EQ(reconciledCatalog->projects.at(*world.projectId).worldGeneration, reconciledCatalog->generation);
 
     const std::string inspectedScript = luduvo::normalizeContextPath((projectRoot / "scripts" / "Part.server.lua").generic_u8string());

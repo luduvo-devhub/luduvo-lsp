@@ -1232,10 +1232,32 @@ void LuduvoPlatform::notifyContextState(const lsp::DocumentUri& uri, bool force)
             "Luduvo project context for '" + project.name + "' is stale. Refresh project context to read the saved scene.");
 }
 
+void LuduvoPlatform::onDidChangeWatchedFiles(const lsp::FileEvent& change)
+{
+    if (!contextProvider || change.uri.scheme != "file")
+        return;
+    const auto root = findLuduvoProjectRoot(workspaceFolder->rootUri);
+    if (!root)
+        return;
+    const auto path = std::filesystem::u8path(change.uri.fsPath());
+    const bool scriptAddedOrRemoved = change.type != lsp::FileChangeType::Changed &&
+                                      (path.extension() == ".lua" || path.extension() == ".luau") &&
+                                      root->resolvePath("scripts").isAncestorOf(change.uri);
+    if (change.uri == root->resolvePath("project.json") || scriptAddedOrRemoved)
+    {
+        contextProvider->updateProjectFiles();
+        updateContextRegistration();
+    }
+}
+
 void LuduvoPlatform::onDidOpenTextDocument(const lsp::DocumentUri& uri)
 {
     if (uri.scheme == "file")
     {
+        if (contextProvider)
+            if (const auto root = findLuduvoProjectRoot(workspaceFolder->rootUri);
+                root && root->resolvePath("scripts").isAncestorOf(uri) && contextProvider->projectsForScripts({uri.fsPath()}).empty())
+                contextProvider->updateProjectFiles();
         openContextScripts.insert(luduvo::normalizeContextPath(uri.fsPath()));
         updateContextRegistration();
     }

@@ -156,29 +156,76 @@ struct Extractor : Luau::AstVisitor
             field.type = "boolean";
         else if (value->is<Luau::AstExprConstantNumber>())
             field.type = "number";
+        else if (const auto unary = value->as<Luau::AstExprUnary>(); unary && unary->op == Luau::AstExprUnary::Op::Minus &&
+                 syntax.value(unary->expr)->is<Luau::AstExprConstantNumber>())
+            field.type = "number";
         else if (value->is<Luau::AstExprConstantString>())
             field.type = "string";
         else if (const auto call = value->as<Luau::AstExprCall>())
         {
             const auto constructor = syntax.symbol(call->func);
             if (constructor == "Field.Entity")
+            {
                 field.type = "Entity";
+                field.optional = true;
+            }
+            else if (constructor == "Field.Enum")
+                field.type = "string";
             else if ((constructor == "Field.Optional" || constructor == "Field.List") && call->args.size > 0)
             {
                 const auto inner = componentField({}, call->args.data[0]);
                 field.optional = constructor == "Field.Optional";
-                field.type = field.optional ? inner.type : "{" + inner.type + "}";
+                field.type = field.optional ? inner.type : "{" + inner.type + (inner.optional ? "?}" : "}");
             }
             else if (constructor == "Vector3.new")
                 field.type = "Vector3";
             else if (constructor == "Vector2.new")
                 field.type = "Vector2";
-            else if (constructor == "Color.new" || constructor == "Color.fromRGB")
+            else if (constructor == "Color.new" || constructor == "Color.fromRGB" || constructor == "Color.fromHex" ||
+                     constructor == "Color.fromHSV")
                 field.type = "Color";
-            else if (constructor == "Rotation.new")
+            else if (constructor == "Rotation.new" || constructor == "Rotation.fromEuler" || constructor == "Rotation.fromAxisAngle" ||
+                     constructor == "Rotation.lookAt")
+                field.type = "Rotation";
+        }
+        else if (const auto symbol = syntax.symbol(value))
+        {
+            if (*symbol == "Vector3.Zero" || *symbol == "Vector3.One" || *symbol == "Vector3.XAxis" || *symbol == "Vector3.YAxis" ||
+                *symbol == "Vector3.ZAxis")
+                field.type = "Vector3";
+            else if (*symbol == "Vector2.Zero" || *symbol == "Vector2.One" || *symbol == "Vector2.XAxis" || *symbol == "Vector2.YAxis")
+                field.type = "Vector2";
+            else if (*symbol == "Color.White" || *symbol == "Color.Black" || *symbol == "Color.Transparent")
+                field.type = "Color";
+            else if (*symbol == "Rotation.Identity")
                 field.type = "Rotation";
         }
         return field;
+    }
+
+    void observeComponentSignals(ComponentSchema& component, const Luau::AstExpr* expression) const
+    {
+        const auto signals = syntax.value(expression)->as<Luau::AstExprTable>();
+        if (!signals)
+            return;
+        for (const auto& signal : signals->items)
+        {
+            const auto name = signal.key ? stringValue(syntax, signal.key) : std::nullopt;
+            const auto arguments = syntax.value(signal.value)->as<Luau::AstExprTable>();
+            if (!name || !arguments)
+                continue;
+            auto& parameters = component.signals[*name];
+            for (const auto& item : arguments->items)
+            {
+                if (item.kind != Luau::AstExprTable::Item::Kind::List)
+                    continue;
+                const auto arg = syntax.value(item.value)->as<Luau::AstExprCall>();
+                if (arg && arg->args.size == 2 && syntax.symbol(arg->func) == "Field.Arg")
+                    parameters.push_back(componentField(stringValue(syntax, arg->args.data[0]).value_or(""), arg->args.data[1]));
+                else
+                    parameters.push_back(componentField("", item.value));
+            }
+        }
     }
 
     void observeComponent(const Luau::AstExprCall& call)
@@ -196,7 +243,7 @@ struct Extractor : Luau::AstVisitor
             component.form = ComponentSchema::Form::Tag;
         else if (const auto fields = defaults->as<Luau::AstExprTable>())
         {
-            component.form = ComponentSchema::Form::Record;
+            component.form = fields->items.size ? ComponentSchema::Form::Record : ComponentSchema::Form::Tag;
             for (const auto& field : fields->items)
                 if (field.key)
                     if (const auto key = stringValue(syntax, field.key))
@@ -211,8 +258,18 @@ struct Extractor : Luau::AstVisitor
         if (call.args.size > 2)
             if (const auto options = syntax.value(call.args.data[2])->as<Luau::AstExprTable>())
                 for (const auto& option : options->items)
-                    if (option.key && stringValue(syntax, option.key) == "Scope")
+                {
+                    const auto key = option.key ? stringValue(syntax, option.key) : std::nullopt;
+                    if (key == "Scope")
                         component.scope = stringValue(syntax, option.value).value_or("");
+                    else if (key == "Singleton")
+                    {
+                        const auto value = syntax.value(option.value)->as<Luau::AstExprConstantBool>();
+                        component.singleton = value && value->value;
+                    }
+                    else if (key == "Signals")
+                        observeComponentSignals(component, option.value);
+                }
         result.components.push_back(std::move(component));
     }
 
