@@ -311,7 +311,7 @@
   "@luduvo/client/global/Content.Headshot": {
     "documentation": "Headshot returns the texture asset id of a user's headshot portrait, or `nil` when the user has no platform account. Pass a player entity or positive user id; the user does not need to be in the server.",
     "learn_more_link": "https://docs.luduvo.com/reference/Content/#Headshot",
-    "code_sample": "-- Server script.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Name = \"HUD\"\nhud.Parent = World\n\nlocal slots = 0\nComponent.User.Added:Connect(function(player: Entity)\n    -- the label draws nothing until the portrait downloads\n    local portraitId = Content.Headshot(player)\n    local portrait = World.Spawn({\n        Box = {\n            Size = UIVector.fromPoints(96, 96),\n            Position = UIVector.fromPoints(20 + slots * 104, 20),\n        },\n        Image = { Image = portraitId or \"\" },\n    })\n    portrait.Parent = hud\n    slots += 1\nend)",
+    "code_sample": "-- Server script.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Name = \"HUD\"\nhud.Parent = World\n\nlocal slots = 0\nComponent.User.Added:Connect(function(player: Entity)\n    -- the label draws nothing until the portrait downloads\n    local portraitId = Content.Headshot(player)\n    local portrait = World.Spawn({\n        UIRect = {\n            Size = UIVector.fromPoints(96, 96),\n            Position = UIVector.fromPoints(20 + slots * 104, 20),\n        },\n        UIImage = { Asset = portraitId or \"\" },\n    })\n    portrait.Parent = hud\n    slots += 1\nend)",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -337,7 +337,7 @@
   "@luduvo/client/global/DynamicImage.new": {
     "documentation": "`DynamicImage.new(size)` creates a transparent image.",
     "learn_more_link": "https://docs.luduvo.com/reference/DynamicImage/#new",
-    "code_sample": "-- Client script: a crosshair over the screen.\nlocal image = DynamicImage.new(Vector2.new(33, 33))\nimage:DrawLine(Vector2.new(16, 4), Vector2.new(16, 28), 2, Color.new(1, 1, 1))\nimage:DrawLine(Vector2.new(4, 16), Vector2.new(28, 16), 2, Color.new(1, 1, 1))\nimage:DrawCircle(Vector2.new(16, 16), 2, Color.new(1, 0.2, 0.2))\n\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal label = World.Spawn({\n    Box = {\n        Size = UIVector.fromPoints(33, 33),\n        Position = UIVector.new(0.5, 0.5, -16, -16),\n    },\n    Image = { Image = image.Asset or \"\" },\n})\nlabel.Parent = screen",
+    "code_sample": "-- Client script: a crosshair over the screen.\nlocal image = DynamicImage.new(Vector2.new(33, 33))\nimage:DrawLine(Vector2.new(16, 4), Vector2.new(16, 28), 2, Color.new(1, 1, 1))\nimage:DrawLine(Vector2.new(4, 16), Vector2.new(28, 16), 2, Color.new(1, 1, 1))\nimage:DrawCircle(Vector2.new(16, 16), 2, Color.new(1, 0.2, 0.2))\n\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal label = World.Spawn({\n    UIRect = {\n        Size = UIVector.fromPoints(33, 33),\n        Position = UIVector.new(0.5, 0.5, -16, -16),\n    },\n    UIImage = { Asset = image.Asset or \"\" },\n})\nlabel.Parent = screen",
     "scope": "client",
     "documentation_sources": {
       "code_sample": "website",
@@ -414,11 +414,12 @@
   },
   "@luduvo/client/global/Emoji.SkinTones": {
     "documentation": "SkinTones lists the skin tone names Info accepts, in picker order: `\"Default\"`, `\"Light\"`, `\"MediumLight\"`, `\"Medium\"`, `\"MediumDark\"`, and `\"Dark\"`.",
-    "code_sample": "-- Client script.\nfor _, tone in Emoji.SkinTones do\n\tlocal info = Emoji.Info(\"wave\", tone)\n\tif info then\n\t\tprint(tone .. \": \" .. info.Glyph)\n\tend\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Emoji/#SkinTones",
+    "code_sample": "-- Client script.\nfor _, tone in Emoji.SkinTones do\n    local info = Emoji.Info(\"wave\", tone)\n    if info then\n        print(tone .. \": \" .. info.Glyph)\n    end\nend",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/Entity": {
@@ -469,7 +470,7 @@
     }
   },
   "@luduvo/client/global/Entity.LocalPosition": {
-    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity.",
+    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity. Animate it with `Tween.Play(e, Entity.LocalPosition, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalPosition, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalPosition",
     "code_sample": "-- Server script in a part.\nlocal lamp = World.Spawn({ Shape = \"Box\" })\nlamp.Parent = self\nlamp.LocalPosition = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = lamp.Position\nif pos then\n    print(pos.Y) -- prints 3\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -481,7 +482,7 @@
     }
   },
   "@luduvo/client/global/Entity.LocalRotation": {
-    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity.",
+    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity. Animate it with `Tween.Play(e, Entity.LocalRotation, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalRotation, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalRotation",
     "code_sample": "-- Server script in a part.\nlocal arm = World.Spawn({ Shape = \"Box\" })\narm.Parent = self\nself.Rotation = Rotation.fromEuler(Vector3.new(0, 90, 0))\narm.LocalRotation = Rotation.fromEuler(Vector3.new(0, 45, 0))\nlocal rot = arm.Rotation\nif rot then\n    print(math.round(rot:ToEuler().Y)) -- prints 135\nend",
     "default": "`Rotation.Identity`",
@@ -552,7 +553,7 @@
     }
   },
   "@luduvo/client/global/Field.Entity": {
-    "documentation": "Entity declares an optional entity reference field. Call `Field.Entity({ OnTargetDestroyed = \"Clear\" })` to clear the reference automatically when the target entity is destroyed, or `\"Keep\"` to retain the dead handle.",
+    "documentation": "Entity declares an optional entity reference field. Call `Field.Entity()` (or `Field.Entity({ OnTargetDestroyed = \"Clear\" })`) so strict Luau infers an entity or nil in `Net` payloads and `World.DefineComponent`. Passing `OnTargetDestroyed = \"Clear\"` clears the reference automatically when the target entity is destroyed; `\"Keep\"` retains the dead handle.",
     "learn_more_link": "https://docs.luduvo.com/reference/Field/#Entity",
     "code_sample": "-- Server script.\nlocal LockedTarget = World.DefineComponent(\"LockedTarget\", {\n    Actor = Field.Entity({ OnTargetDestroyed = \"Clear\" }),\n})\nprint(LockedTarget)",
     "read_only": true,
@@ -767,7 +768,7 @@
   "@luduvo/client/global/Input.Selected": {
     "documentation": "Selected is the UI element that has the gamepad and keyboard selection, or `nil`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Input/#Selected",
-    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal play = World.Spawn({\n    Box = {},\n    Panel = {},\n    UITextSource = { Text = \"Play\" },\n    Button = true,\n})\nplay.Parent = screen\nplay:On(Component.Button.Clicked, function()\n    print(\"play\")\nend)\nInput.Selected = play",
+    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal play = World.Spawn({\n    UIRect = {},\n    UIPanel = {},\n    UITextSource = { Text = \"Play\" },\n    UIButton = true,\n})\nplay.Parent = screen\nplay:On(Component.UIButton.Clicked, function()\n    print(\"play\")\nend)\nInput.Selected = play",
     "default": "`nil`",
     "scope": "client",
     "documentation_sources": {
@@ -820,7 +821,7 @@
     }
   },
   "@luduvo/client/global/Input.TouchBegan": {
-    "documentation": "TouchBegan fires with `(touch, processed)` when a finger touches down. `processed` is true when engine UI or a `Button` took the touch.",
+    "documentation": "TouchBegan fires with `(touch, processed)` when a finger touches down. `processed` is true when engine UI or a `UIButton` took the touch.",
     "learn_more_link": "https://docs.luduvo.com/reference/Input/#TouchBegan",
     "code_sample": "-- Client script.\nInput.TouchBegan:Connect(function(touch: Touch, processed: boolean)\n    if not processed then\n        print(touch.Id, touch.StartPosition.X, touch.StartPosition.Y)\n    end\nend)",
     "read_only": true,
@@ -941,24 +942,27 @@
   },
   "@luduvo/client/global/Json": {
     "documentation": "Json encodes Luau values to JSON text and decodes JSON text back into Luau values. Both client and server scripts can call `Json.Encode` and `Json.Decode`.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/Json.Decode": {
     "documentation": "Decode parses a JSON string into a Luau value (`nil`, boolean, number, string, array table, or object table up to 32 levels deep).",
-    "code_sample": "local value, err = Json.Decode('{\"ok\":true,\"count\":3}')\nif err then\n\twarn(\"decode failed: \" .. err)\nelse\n\tprint(value)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/#Decode",
+    "code_sample": "local value, err = Json.Decode('{\"ok\":true,\"count\":3}')\nif err then\n    warn(\"decode failed: \" .. err)\nelse\n    print(value)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/Json.Encode": {
     "documentation": "Encode converts a Luau value (`nil`, boolean, finite number, string, array table, or string-keyed object table up to 32 levels deep) into a JSON string.",
-    "code_sample": "local text, err = Json.Encode({ name = \"Ada\", scores = { 10, 20, 30 } })\nif err or not text then\n\twarn(\"encode failed: \" .. tostring(err))\nelse\n\tprint(text)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/#Encode",
+    "code_sample": "local text, err = Json.Encode({ name = \"Ada\", scores = { 10, 20, 30 } })\nif err or not text then\n    warn(\"encode failed: \" .. tostring(err))\nelse\n    print(text)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/Locale": {
@@ -1111,7 +1115,7 @@
     }
   },
   "@luduvo/client/global/Materials.GetMaterials": {
-    "documentation": "GetMaterials returns an array of MaterialEntry tables with the asset id, name, pipeline, and surface model of every material in the place.",
+    "documentation": "GetMaterials returns an array of MaterialEntry tables with the asset id, name, pipeline, and surface model of every material in the place. Every `materials/<id>.matsrc` file in the place is a material of the place and loads with it, in the order of the file names. A material stays when its file goes, until `RemoveMaterial` removes it. A file whose `Name` another material already has does not load, and the server log names the file and that material. A `DefineMaterial` call fails with `name-taken` when a material file in the place already has its `Name`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Materials/#GetMaterials",
     "code_sample": "-- Server script.\nlocal materials = Materials.GetMaterials()\n\n-- count the materials in this place\nlocal count = #materials",
     "documentation_sources": {
@@ -1166,9 +1170,9 @@
     }
   },
   "@luduvo/client/global/Net.On": {
-    "documentation": "On registers a handler for a declared message and returns a `Connection`. On the server, the handler receives `(player, data?)` for a `ServerMsg`. On a client, the handler receives `(data?)` for a `ClientMsg`.",
+    "documentation": "On registers a handler for a declared message and returns a `Connection`. On the server, the handler receives `(player, data, viewTick)` for a `ServerMsg` with fields, or `(player, nil, viewTick)` for a fieldless `ServerMsg`. `viewTick` is the server-clamped fractional server tick the sender was rendering when it queued the message (1/256-tick resolution when matched to the sender's input stream, integer fallback otherwise, clamped to at most `Physics.MaxRewindTicks` ticks behind the current server tick and never negative). Every `ToServer` message receives `viewTick`, including unreliable `Timing = \"Arrival\"` messages; pass `{ AtTick = viewTick }` to server `Physics` queries (or save `viewTick` for a later `Update` tick) to interpolate character hitboxes at that exact pose, or `math.floor(viewTick)` when indexing a custom integer-tick history. `Timing = \"Input\"` additionally auto-rewinds synchronous `Physics` queries made inside the handler. On a client, the handler receives `(data?)` for a `ClientMsg`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Net/#On",
-    "code_sample": "-- Server script.\nlocal Interact = Net.ToServer(\"Interact\", {\n    Target = Field.Entity,\n})\n\nlocal conn = Net.On(Interact, function(player: Entity, data)\n    print(player.Name, data.Target)\nend)\nconn:Disconnect()",
+    "code_sample": "-- Server script.\nlocal Aim = Net.ToServer(\"Aim\", {\n    Origin = Vector3.Zero,\n    Direction = Vector3.ZAxis,\n}, {\n    Reliable = false,\n})\n\nlocal conn = Net.On(Aim, function(player: Entity, data, viewTick: number)\n    local hit = Physics.Raycast(data.Origin, data.Direction, 100, {\n        AtTick = viewTick,\n    })\n    if hit then\n        print(player.Name, hit.Entity)\n    end\nend)\nconn:Disconnect()",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -1355,11 +1359,12 @@
   },
   "@luduvo/client/global/Physics.MaxRewindTicks": {
     "documentation": "MaxRewindTicks is the maximum number of server ticks that `QueryOptions.AtTick` and server `Net.On` `viewTick` clamping can rewind character hitboxes behind the current server tick.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Physics/#MaxRewindTicks",
     "code_sample": "-- Server script.\nlocal maxLag = Physics.MaxRewindTicks\nprint(maxLag)",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/Physics.OverlapBox": {
@@ -1590,7 +1595,8 @@
     "learn_more_link": "https://docs.luduvo.com/reference/Prefabs/#Spawn",
     "code_sample": "-- Server script.\nlocal block = Prefabs.Spawn(\"Part\", {\n    Position = Vector3.new(24, 0, -50),\n})\nprint(block.Name)",
     "notes": [
-      "On a client, `Spawn` spawns only platform prefabs and raises an error for place prefabs, though `Exists` also finds place prefabs there."
+      "When the override table sets `Parent`, the prefab root keeps its saved world pose unless the table passes `Position` or `Rotation`. Pass `LocalPosition` and `LocalRotation` to place it in the parent's frame, matching `World.Spawn`.",
+      "On a client, `Spawn` spawns platform prefabs and place prefabs. The client copy of a place prefab has no server scripts and no server-only components. A place prefab over 1 MiB without them stays on the server, and `Spawn` raises an error for it on a client."
     ],
     "documentation_sources": {
       "notes": "website",
@@ -1678,7 +1684,7 @@
   "@luduvo/client/global/Rect.new": {
     "documentation": "`Rect.new` creates a rectangle from `minX`, `minY`, `maxX` and `maxY`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Rect/#new",
-    "code_sample": "-- Client script: a panel with rounded top corners only.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal radii = Rect.new(16, 16, 0, 0)\nlocal panel = World.Spawn({\n    Box = { Size = UIVector.fromPoints(300, 200) },\n    Panel = {},\n    UICornerRadii = {\n        CornerRadii = Insets.new(radii.Min.X, radii.Min.Y, radii.Max.X, radii.Max.Y),\n    },\n})\npanel.Parent = hud",
+    "code_sample": "-- Client script: a panel with rounded top corners only.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal radii = Rect.new(16, 16, 0, 0)\nlocal panel = World.Spawn({\n    UIRect = { Size = UIVector.fromPoints(300, 200) },\n    UIPanel = {},\n    UICornerRadii = {\n        Radii = Insets.new(radii.Min.X, radii.Min.Y, radii.Max.X, radii.Max.Y),\n    },\n})\npanel.Parent = hud",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -2096,16 +2102,16 @@
   "@luduvo/client/global/Tween.Create": {
     "documentation": "Create returns a `TweenBuilder` for animating several properties together over `seconds` before calling `:Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Tween/#Create",
-    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal handle = Tween.Create(platform, 2)\n    :To(Component.Position, Vector3.new(20, 10, 0))\n    :Play()\nhandle:Pause()",
+    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\nlocal arm = World.Spawn({\n    Shape = \"Box\",\n    Parent = platform,\n    LocalPosition = Vector3.Zero,\n})\n\nlocal handle = Tween.Create(arm, 2)\n    :To(Entity.LocalPosition, Vector3.new(0, 3, 0))\n    :To(Entity.LocalRotation, Rotation.fromEuler(Vector3.new(0, 90, 0)))\n    :Play()\nhandle:Pause()",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
     }
   },
   "@luduvo/client/global/Tween.Play": {
-    "documentation": "Play animates a component or field handle on `e` to `to` over `seconds` and returns a `Tween` handle.",
+    "documentation": "Play animates a component, field, or local transform handle (`Entity.LocalPosition`, `Entity.LocalRotation`) on `e` to `to` over `seconds` and returns a `Tween` handle.",
     "learn_more_link": "https://docs.luduvo.com/reference/Tween/#Play",
-    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal tween = Tween.Play(platform, Component.Position, Vector3.new(20, 10, 0), 3, {\n    Transition = \"Sine\",\n})\ntween.Finished:Connect(function()\n    print(\"arrived\")\nend)",
+    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal tween = Tween.Play(platform, Component.Position, Vector3.new(20, 10, 0), 3, {\n    Transition = \"Sine\",\n})\ntween.Finished:Connect(function()\n    print(\"arrived\")\nend)\n\nlocal panel = World.Spawn({\n    Shape = \"Box\",\n    Parent = platform,\n    LocalPosition = Vector3.Zero,\n})\nTween.Play(panel, Entity.LocalPosition, Vector3.new(0, 2, 0), 1)",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -2114,7 +2120,7 @@
   "@luduvo/client/global/UIVector": {
     "documentation": "UIVector is an immutable 2D UI coordinate combining fractional parent `Scale` (`Vector2`) and fixed `Points` (`Vector2`). Add, subtract, negate, or blend UIVectors with `+`, `-`, unary `-`, and `:Lerp`. See the `UIVector` type for instance fields and methods.",
     "learn_more_link": "https://docs.luduvo.com/reference/UIVector/",
-    "code_sample": "-- Client script: size a panel to half the parent plus 20 points.\nlocal panel = World.Spawn({ Box = {}, Panel = {} })\nlocal box = panel.Box\nif box then\n    box.Size = UIVector.new(0.5, 0.25, 20, 10)\nend",
+    "code_sample": "-- Client script: size a panel to half the parent plus 20 points.\nlocal panel = World.Spawn({ UIRect = {}, UIPanel = {} })\nlocal box = panel.UIRect\nif box then\n    box.Size = UIVector.new(0.5, 0.25, 20, 10)\nend",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -2372,7 +2378,7 @@
   "@luduvo/client/global/Vector2.new": {
     "documentation": "`Vector2.new` creates a 2D vector from `x` and `y`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Vector2/#new",
-    "code_sample": "-- Client script: a label centered on the screen.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal label = World.Spawn({\n    Box = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n    },\n    UITextSource = { Text = \"Ready?\" },\n})\nlabel.Parent = hud",
+    "code_sample": "-- Client script: a label centered on the screen.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal label = World.Spawn({\n    UIRect = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n    },\n    UITextSource = { Text = \"Ready?\" },\n})\nlabel.Parent = hud",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -2745,10 +2751,11 @@
   },
   "@luduvo/client/global/handles": {
     "documentation": "`handles` is a table of the entities picked for the script's entity in Studio, keyed by slot name. The engine fills it once, when the script starts: a slot with no target, an already-destroyed target, or a hidden target is `nil`, while a target destroyed later stays in the table as a destroyed entity. In a script under `scripts/autorun/`, `handles` is `nil`; see scripts that run for the whole place.",
-    "code_sample": "-- Server script in a part with handle slots Door and Switch.\nlocal door = handles.Door\nlocal switch = handles.Switch\nif not door or not switch then\n\treturn\nend\n\nswitch:On(Component.Collider.Touched, function()\n\tlocal pos = door.Position\n\tif pos then\n\t\tdoor.Position = pos + Vector3.new(0, 4, 0)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/handles/",
+    "code_sample": "-- Server script in a part with handle slots Door and Switch.\nlocal door = handles.Door\nlocal switch = handles.Switch\nif not door or not switch then\n    return\nend\n\nswitch:On(Component.Collider.Touched, function()\n    local pos = door.Position\n    if pos then\n        door.Position = pos + Vector3.new(0, 4, 0)\n    end\nend)",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/global/self": {
@@ -3931,7 +3938,7 @@
     }
   },
   "@luduvo/client/globaltype/CameraLens.FovAxis": {
-    "documentation": "FovAxis chooses which viewport axis FovY spans: 0 for view height, and 1 for view width.",
+    "documentation": "FovAxis chooses which viewport axis FovY spans: 0 for view height, and 1 for view width. Writing the names `\"Vertical\"` and `\"Horizontal\"` also works; reads return the number.",
     "learn_more_link": "https://docs.luduvo.com/reference/CameraLens/#FovAxis",
     "default": "`0`",
     "documentation_sources": {
@@ -5474,7 +5481,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.HeadColor": {
-    "documentation": "HeadColor is the color of the `Head` part when the part has no `Color` of its own, or `nil` for the default head color.",
+    "documentation": "HeadColor is the color of the `Head` part when the part has no `Color` of its own, or `nil` for the default head color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#HeadColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -5483,7 +5490,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.LeftArmColor": {
-    "documentation": "LeftArmColor is the color of the `LeftArm` part when the part has no `Color` of its own, or `nil` for the default left-arm color.",
+    "documentation": "LeftArmColor is the color of the `LeftArm` part when the part has no `Color` of its own, or `nil` for the default left-arm color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#LeftArmColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -5492,7 +5499,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.LeftLegColor": {
-    "documentation": "LeftLegColor is the color of the `LeftLeg` part when the part has no `Color` of its own, or `nil` for the default left-leg color.",
+    "documentation": "LeftLegColor is the color of the `LeftLeg` part when the part has no `Color` of its own, or `nil` for the default left-leg color (`Color.new(0.13, 0.34, 0.58)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#LeftLegColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -5510,7 +5517,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.RightArmColor": {
-    "documentation": "RightArmColor is the color of the `RightArm` part when the part has no `Color` of its own, or `nil` for the default right-arm color.",
+    "documentation": "RightArmColor is the color of the `RightArm` part when the part has no `Color` of its own, or `nil` for the default right-arm color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#RightArmColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -5519,7 +5526,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.RightLegColor": {
-    "documentation": "RightLegColor is the color of the `RightLeg` part when the part has no `Color` of its own, or `nil` for the default right-leg color.",
+    "documentation": "RightLegColor is the color of the `RightLeg` part when the part has no `Color` of its own, or `nil` for the default right-leg color (`Color.new(0.13, 0.34, 0.58)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#RightLegColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -5537,7 +5544,7 @@
     }
   },
   "@luduvo/client/globaltype/CharacterAppearance.TorsoColor": {
-    "documentation": "TorsoColor is the color of the `Torso` part when the part has no `Color` of its own, or `nil` for the default torso color.",
+    "documentation": "TorsoColor is the color of the `Torso` part when neither the `Torso` part nor the character root has a `Color` of its own, or `nil` for the default torso color (`Color.new(0.13, 0.53, 0.15)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#TorsoColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -7071,7 +7078,7 @@
     }
   },
   "@luduvo/client/globaltype/Component": {
-    "documentation": "Component is a typed component handle found in the `Component` namespace (such as `Component.Body` or `Component.PathFollower`) or returned by `World.DefineComponent`. Pass it to `Entity:Add`, `Entity:Has`, `Entity:Remove`, and `World.Query`, and connect to its lifecycle signals.",
+    "documentation": "Component is a typed component handle found in the `Component` namespace (such as `Component.Body` or `Component.PathFollower`), looked up without throwing via `Component.Find(name)`, or returned by `World.DefineComponent`. Read a handle's canonical name with `Component.NameOf(handle)`. Pass it to `Entity:Add`, `Entity:Has`, `Entity:Remove`, and `World.Query`, and connect to its lifecycle signals.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Component/",
     "documentation_sources": {
       "documentation": "website"
@@ -8124,7 +8131,7 @@
     }
   },
   "@luduvo/client/globaltype/ComponentSignal": {
-    "documentation": "ComponentSignal is a world-wide signal on a component handle, such as `Component.User.Added`, `Component.User.Removed`, or `Component.Button.Clicked`. Handlers receive the entity first followed by any signal payload arguments. To listen on one entity, pass the same handle to `entity:On(signal, fn)`.",
+    "documentation": "ComponentSignal is a world-wide signal on a component handle, such as `Component.User.Added`, `Component.User.Removed`, or `Component.UIButton.Clicked`. Handlers receive the entity first followed by any signal payload arguments. To listen on one entity, pass the same handle to `entity:On(signal, fn)`.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/ComponentSignal/",
     "documentation_sources": {
       "documentation": "website"
@@ -8519,7 +8526,7 @@
     "read_only": true
   },
   "@luduvo/client/globaltype/DynamicImage": {
-    "documentation": "DynamicImage is a client-only runtime RGBA texture handle created by `DynamicImage.new`. Assign Asset to a UI `Image`, `Decal`, or material texture property to display it.",
+    "documentation": "DynamicImage is a client-only runtime RGBA texture handle created by `DynamicImage.new`. Assign Asset to a `UIImage`, `Decal`, or material texture property to display it.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/DynamicImage/",
     "documentation_sources": {
       "documentation": "website"
@@ -8992,26 +8999,29 @@
   },
   "@luduvo/client/globaltype/Entity.GetColor": {
     "documentation": "GetColor returns this entity's effective `Color` with opacity in `A` (`1 - transparency`), or `nil` when the entity has no `Color` component and is not a character body part.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetColor",
     "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\", Color = Color.new(0.2, 0.5, 0.8) })\nlocal c = part:GetColor()\nprint(c and c.R, c and c.G, c and c.B, c and c.A)",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/Entity.GetComponents": {
     "documentation": "GetComponents returns an array of component and defined tag handles currently attached to this entity, matching the canonical schemas visible to `Component.Find`.",
-    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nfor _, handle in part:GetComponents() do\n\tprint(Component.NameOf(handle))\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetComponents",
+    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nfor _, handle in part:GetComponents() do\n    print(Component.NameOf(handle))\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/Entity.GetHandle": {
     "documentation": "GetHandle returns the target entity assigned to the named script handle slot on this entity, or nil when the slot is unset or its target is destroyed or hidden.",
-    "code_sample": "-- Server script.\nlocal door = self:GetHandle(\"Door\")\nif door then\n\tprint(door.Name)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetHandle",
+    "code_sample": "-- Server script.\nlocal door = self:GetHandle(\"Door\")\nif door then\n    print(door.Name)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/Entity.GetOverride": {
@@ -9034,9 +9044,9 @@
     }
   },
   "@luduvo/client/globaltype/Entity.Has": {
-    "documentation": "Has returns true when this entity currently has the given component, tag, or relationship pair.",
+    "documentation": "Has returns true when this entity currently has the given component handle, component name, tag, or relationship pair. An unknown string name returns false without an error or warning.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Has",
-    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nprint(part:Has(Component.Position)) -- prints true",
+    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nprint(part:Has(Component.Position)) -- prints true\nprint(part:Has(\"Shape\")) -- prints true\nprint(part:Has(\"NoSuchComponent\")) -- prints false",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -9096,7 +9106,7 @@
     }
   },
   "@luduvo/client/globaltype/Entity.LocalPosition": {
-    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity.",
+    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity. Animate it with `Tween.Play(e, Entity.LocalPosition, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalPosition, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalPosition",
     "code_sample": "-- Server script in a part.\nlocal lamp = World.Spawn({ Shape = \"Box\" })\nlamp.Parent = self\nlamp.LocalPosition = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = lamp.Position\nif pos then\n    print(pos.Y) -- prints 3\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -9107,7 +9117,7 @@
     }
   },
   "@luduvo/client/globaltype/Entity.LocalRotation": {
-    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity.",
+    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity. Animate it with `Tween.Play(e, Entity.LocalRotation, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalRotation, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalRotation",
     "code_sample": "-- Server script in a part.\nlocal arm = World.Spawn({ Shape = \"Box\" })\narm.Parent = self\nself.Rotation = Rotation.fromEuler(Vector3.new(0, 90, 0))\narm.LocalRotation = Rotation.fromEuler(Vector3.new(0, 45, 0))\nlocal rot = arm.Rotation\nif rot then\n    print(math.round(rot:ToEuler().Y)) -- prints 135\nend",
     "default": "`Rotation.Identity`",
@@ -9252,7 +9262,7 @@
     "scope": "client"
   },
   "@luduvo/client/globaltype/Entity.Position": {
-    "documentation": "Position is the position of the entity in the world, in units. Descendants move with it. On a user interface element, `Position` is a `UIVector` that places the element in its parent; read it typed through `Box`.",
+    "documentation": "Position is the position of the entity in the world, in units. Descendants move with it. On a user interface element, `Position` is a `UIVector` that places the element in its parent; read it typed through `UIRect`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Position",
     "code_sample": "-- Server script in a part with a light above it.\nif self.Body then self.Body.Motion = \"Static\" end\nlocal light = World.Spawn({ Shape = \"Box\" })\nif light.Body then light.Body.Motion = \"Static\" end\nlight.Parent = self\nlight.Position = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = light.Position\nif pos then\n    print(pos.X) -- prints 10\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -9328,7 +9338,7 @@
     }
   },
   "@luduvo/client/globaltype/Entity.Size": {
-    "documentation": "Size is the size of the entity along its local axes in units: (width, height, depth). On a user interface element, `Size` is a `UIVector` relative to its parent; read it typed through `Box`.",
+    "documentation": "Size is the size of the entity along its local axes in units: (width, height, depth). On a user interface element, `Size` is a `UIVector` relative to its parent; read it typed through `UIRect`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Size",
     "default": "`Vector3.new(0, 0, 0)`",
     "documentation_sources": {
@@ -15778,7 +15788,7 @@
     "read_only": true
   },
   "@luduvo/client/globaltype/SurfaceView": {
-    "documentation": "SurfaceView shows what a camera sees, a portal or a mirror on one face of a part. Add `SurfaceView` to a part with `ViewMode = \"Portal\"` or `ViewMode = \"Mirror\"` to configure its ViewMode.",
+    "documentation": "SurfaceView shows what a camera sees, a portal or a mirror on one face of a part (for a 2D interactive UI canvas on a part face, use `UISurface`). Add `SurfaceView` to a part with `ViewMode = \"Portal\"` or `ViewMode = \"Mirror\"` to configure its ViewMode.",
     "learn_more_link": "https://docs.luduvo.com/reference/SurfaceView/",
     "code_sample": "-- Server script in a part: link it with a new part as a two-way portal.\nlocal exit = World.Spawn({ Shape = \"Box\", Body = { Motion = \"Static\" } })\nexit.Position = (self.Position or Vector3.Zero) + Vector3.new(0, 0, 40)\nexit.Parent = World\nlocal here = World.Spawn({\n    Shape = \"Box\",\n    SurfaceView = { ViewMode = \"Portal\", ViewTarget = exit },\n})\nhere.Parent = self\nlocal back = World.Spawn({\n    Shape = \"Box\",\n    SurfaceView = { ViewMode = \"Portal\", ViewTarget = self },\n})\nback.Parent = exit",
     "documentation_sources": {
@@ -16674,82 +16684,95 @@
   },
   "@luduvo/client/globaltype/UIBillboard": {
     "documentation": "UIBillboard anchors a 2D UI canvas to a 3D world entity so it always faces the camera. Access it through `entity.UIBillboard`. For a lightweight camera-facing single-line 3D text label without child UI widgets, use `Billboard` instead.",
-    "code_sample": "-- Server script.\nlocal tag = World.Spawn({\n\tUIBillboard = {\n\t\tWidth = 140,\n\t\tHeight = 36,\n\t\tUnitsOffset = Vector3.new(0, 2.5, 0),\n\t\tMaxDistance = 60,\n\t},\n})\ntag.Parent = self",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/",
+    "code_sample": "-- Server script.\nlocal tag = World.Spawn({\n    UIBillboard = {\n        Width = 140,\n        Height = 36,\n        UnitsOffset = Vector3.new(0, 2.5, 0),\n        MaxDistance = 60,\n    },\n})\ntag.Parent = self",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.AlwaysOnTop": {
     "documentation": "AlwaysOnTop draws the canvas over world geometry instead of depth-testing behind walls.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AlwaysOnTop",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.AnchorX": {
     "documentation": "AnchorX is the horizontal point on the canvas placed at the anchor: 0 is the left edge and 1 is the right edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AnchorX",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.AnchorY": {
     "documentation": "AnchorY is the vertical point on the canvas placed at the anchor: 0 is the top edge and 1 is the bottom edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AnchorY",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.ClampToScreen": {
     "documentation": "ClampToScreen keeps the canvas on screen when its world anchor moves outside the viewport.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#ClampToScreen",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.EdgeFadeEnd": {
     "documentation": "EdgeFadeEnd is the normalized device coordinate distance past the screen edge where a clamped canvas hides; 0 never hides.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#EdgeFadeEnd",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.EdgeFadeStart": {
     "documentation": "EdgeFadeStart is the normalized device coordinate distance past the screen edge where a clamped canvas starts fading.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#EdgeFadeStart",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.Height": {
     "documentation": "Height is the canvas height in UI points, scaled like the HUD.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Height",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.MaxDistance": {
     "documentation": "MaxDistance hides the canvas past this distance in world units, fading over the last 30 percent; 0 never hides by distance.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#MaxDistance",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.Target": {
     "documentation": "Target is the entity the canvas floats over; nil uses the entity's parent.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Target",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.UnitsOffset": {
     "documentation": "UnitsOffset shifts the canvas in camera space: X right, Y up, and Z toward the camera, in world units.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#UnitsOffset",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.ViewerDistance": {
     "documentation": "ViewerDistance hides the canvas past this distance from the viewer's character, fading over the last 30 percent; 0 never hides.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#ViewerDistance",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboard.Width": {
     "documentation": "Width is the canvas width in UI points, scaled like the HUD.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Width",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIBillboardComponent.Added": {
@@ -17292,8 +17315,11 @@
   },
   "@luduvo/client/globaltype/UIDialog.Title": {
     "documentation": "Title is the title shown at the top of the dialog.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIDialog/#Title",
+    "default": "`\"\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIDialogComponent.Added": {
@@ -17550,28 +17576,38 @@
   },
   "@luduvo/client/globaltype/UIGradient": {
     "documentation": "UIGradient fades the `UIPanel` plate of its entity from one color to another. The plate color is multiplied by StartColor at the start edge and by EndColor at the end edge, blending in a straight line between them along Direction. The alpha of each stop multiplies the plate's alpha, so a stop with alpha 0 fades the plate out.",
-    "code_sample": "local screen = World.Spawn({ UIRoot = true })\nlocal banner = World.Spawn({\n\tUIRect = {},\n\tUIPanel = { Color = Color.new(0.2, 0.4, 0.9) },\n\tUIGradient = { EndColor = Color.new(1, 1, 1, 0), Direction = \"Right\" },\n})\nbanner.Parent = screen",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/",
+    "code_sample": "local screen = World.Spawn({ UIRoot = true })\nlocal banner = World.Spawn({\n    UIRect = {},\n    UIPanel = { Color = Color.new(0.2, 0.4, 0.9) },\n    UIGradient = { EndColor = Color.new(1, 1, 1, 0), Direction = \"Right\" },\n})\nbanner.Parent = screen",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGradient.Direction": {
     "documentation": "Direction is the way the gradient runs from start to end: `\"Down\"` from the top edge to the bottom, `\"Right\"` from left to right, `\"Up\"` from the bottom to the top, or `\"Left\"` from right to left.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#Direction",
+    "default": "`\"Down\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGradient.EndColor": {
     "documentation": "EndColor multiplies the plate color at the edge where the gradient ends. `Color.new(1, 1, 1, 0)` fades the plate out toward that edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#EndColor",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGradient.StartColor": {
     "documentation": "StartColor multiplies the plate color at the edge where the gradient starts. `Color.new(1, 1, 1, 1)` keeps the plate color there.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#StartColor",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGradientComponent.Added": {
@@ -17605,8 +17641,11 @@
   },
   "@luduvo/client/globaltype/UIGraph.Offset": {
     "documentation": "Offset is the pan offset of the graph canvas in pixels.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGraph/#Offset",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGraph.WireCurvature": {
@@ -17620,8 +17659,11 @@
   },
   "@luduvo/client/globaltype/UIGraph.Zoom": {
     "documentation": "Zoom is the zoom scale of the graph canvas.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGraph/#Zoom",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIGraphComponent.Added": {
@@ -18720,20 +18762,26 @@
   },
   "@luduvo/client/globaltype/UIPlot.Color": {
     "documentation": "Color is the `Color` used to draw plot lines or bars.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Color",
+    "default": "`Color.new(0.23, 0.51, 0.96)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIPlot.Opacity": {
     "documentation": "Opacity is the opacity of the plot lines or bars, from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Opacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIPlot.Push": {
     "documentation": "Push appends one numeric sample `value` to the plot ring buffer on the client.",
     "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Push",
-    "code_sample": "-- Client script: plot frame rate.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal plot = World.Spawn({ Box = {}, Panel = {}, UIPlot = {} })\nplot.Parent = screen\n\nfunction Update(dt: number)\n    local view = plot.UIPlot\n    if view and dt > 0 then\n        view:Push(1 / dt)\n    end\nend",
+    "code_sample": "-- Client script: plot frame rate.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal plot = World.Spawn({ UIRect = {}, UIPanel = {}, UIPlot = {} })\nplot.Parent = screen\n\nfunction Update(dt: number)\n    local view = plot.UIPlot\n    if view and dt > 0 then\n        view:Push(1 / dt)\n    end\nend",
     "scope": "client",
     "documentation_sources": {
       "code_sample": "website",
@@ -18769,8 +18817,11 @@
   },
   "@luduvo/client/globaltype/UIPlot.Type": {
     "documentation": "Type selects how samples render: `\"Lines\"` connects adjacent points and `\"Bars\"` draws vertical bars from zero.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Type",
+    "default": "`\"Lines\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIPlotComponent.Added": {
@@ -18981,72 +19032,99 @@
   },
   "@luduvo/client/globaltype/UIRect": {
     "documentation": "UIRect gives a 2D interface entity its layout position, size, anchor, sizing mode, and resolved screen rectangle. Parent screen-space trees under `World.Viewport.Screen`.",
-    "code_sample": "-- Client script: center a 200x60 panel on screen.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal card = World.Spawn({\n\tUIRect = {\n\t\tAnchorPoint = Vector2.new(0.5, 0.5),\n\t\tPosition = UIVector.fromScale(0.5, 0.5),\n\t\tSize = UIVector.fromPoints(200, 60),\n\t},\n\tUIPanel = {},\n})\ncard.Parent = screen",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/",
+    "code_sample": "-- Client script: center a 200x60 panel on screen.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal card = World.Spawn({\n    UIRect = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n        Size = UIVector.fromPoints(200, 60),\n    },\n    UIPanel = {},\n})\ncard.Parent = screen",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.AnchorPoint": {
     "documentation": "AnchorPoint is the point of the element that Position places, as a fraction of its size: `(0, 0)` is top-left, `(0.5, 0.5)` is center, and `(1, 1)` is bottom-right.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#AnchorPoint",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.AspectRatio": {
     "documentation": "AspectRatio is the target width divided by height; 0 keeps the box given by Size. Non-zero picks the largest rectangle matching this ratio that fits inside Size.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#AspectRatio",
+    "default": "`0`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.MaxSize": {
     "documentation": "MaxSize is the largest size layout assigns to the element; zero sets no limit. MinSize wins when larger.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#MaxSize",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.MinSize": {
     "documentation": "MinSize is the smallest width and height in UI points layout assigns; zero sets no minimum. Wins over MaxSize.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#MinSize",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.Position": {
     "documentation": "Position places the element's AnchorPoint inside its parent as a `UIVector` combining parent scale and UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#Position",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.ScreenPosition": {
     "documentation": "ScreenPosition is the laid-out top-left position of the element on screen, in UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#ScreenPosition",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.ScreenSize": {
     "documentation": "ScreenSize is the laid-out width and height of the element on screen, in UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#ScreenSize",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.Size": {
     "documentation": "Size sets the element's width and height as a `UIVector` when SizeModeX or SizeModeY is `\"Fixed\"`.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#Size",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.SizeModeX": {
     "documentation": "SizeModeX picks how width is laid out: `\"Fixed\"` uses Size, `\"Fit\"` shrink-wraps children, and `\"Grow\"` shares remaining parent width.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#SizeModeX",
+    "default": "`\"Fixed\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRect.SizeModeY": {
     "documentation": "SizeModeY picks how height is laid out, with the same modes as SizeModeX.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#SizeModeY",
+    "default": "`\"Fixed\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIRectComponent.Added": {
@@ -19930,8 +20008,11 @@
   },
   "@luduvo/client/globaltype/UITextInput.CursorOpacity": {
     "documentation": "CursorOpacity is the opacity of the text caret, from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#CursorOpacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UITextInput.CursorPosition": {
@@ -19945,7 +20026,7 @@
   "@luduvo/client/globaltype/UITextInput.Focus": {
     "documentation": "Focus gives this text input keyboard focus on the client and fires Focused.",
     "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#Focus",
-    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal box = World.Spawn({ Box = {}, Panel = {}, UITextInput = {}, Button = true })\nbox.Parent = screen\nif box.UITextInput then\n    box.UITextInput:Focus()\nend",
+    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal box = World.Spawn({ UIRect = {}, UIPanel = {}, UITextInput = {}, UIButton = true })\nbox.Parent = screen\nif box.UITextInput then\n    box.UITextInput:Focus()\nend",
     "scope": "client",
     "documentation_sources": {
       "code_sample": "website",
@@ -19972,14 +20053,17 @@
   },
   "@luduvo/client/globaltype/UITextInput.Placeholder": {
     "documentation": "Placeholder is the hint string shown while the box is empty and unfocused.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#Placeholder",
+    "default": "`\"\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UITextInput.ReleaseFocus": {
     "documentation": "ReleaseFocus clears keyboard focus on the client and fires FocusLost with `submitted` (defaults to false).",
     "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#ReleaseFocus",
-    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal box = World.Spawn({ Box = {}, Panel = {}, UITextInput = {}, Button = true })\nbox.Parent = screen\nif box.UITextInput then\n    box.UITextInput:Focus()\n    box.UITextInput:ReleaseFocus(true)\nend",
+    "code_sample": "-- Client script.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal box = World.Spawn({ UIRect = {}, UIPanel = {}, UITextInput = {}, UIButton = true })\nbox.Parent = screen\nif box.UITextInput then\n    box.UITextInput:Focus()\n    box.UITextInput:ReleaseFocus(true)\nend",
     "scope": "client",
     "documentation_sources": {
       "code_sample": "website",
@@ -20565,9 +20649,9 @@
     "read_only": true
   },
   "@luduvo/client/globaltype/UIViewport": {
-    "documentation": "UIViewport draws the world as a camera sees it inside a UI element's box. Spawn an entity with `Box` and `UIViewport` components to render a camera view inside UI.",
+    "documentation": "UIViewport draws the world as a camera sees it inside a UI element's box. Spawn an entity with `UIRect` and `UIViewport` components to render a camera view inside UI.",
     "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/",
-    "code_sample": "-- Client script: show the world from a second camera.\nlocal cam = World.Spawn({ CameraLens = {}, Position = Vector3.new(0, 20, 30) })\ncam.Parent = World\nlocal view = World.Spawn({ Box = {}, UIViewport = { CurrentCamera = cam } })\nview.Parent = World.Viewport.Screen",
+    "code_sample": "-- Client script: show the world from a second camera.\nlocal cam = World.Spawn({ CameraLens = {}, Position = Vector3.new(0, 20, 30) })\ncam.Parent = World\nlocal view = World.Spawn({ UIRect = {}, UIViewport = { Camera = cam } })\nview.Parent = World.Viewport.Screen",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -20575,20 +20659,29 @@
   },
   "@luduvo/client/globaltype/UIViewport.Camera": {
     "documentation": "Camera is the camera whose image fills the element. The camera's `CameraTarget` sets the image size, 512 by 512 without one, and whether the sky or a transparent background is behind the world. nil draws nothing.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Camera",
+    "default": "`nil`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIViewport.Color": {
     "documentation": "Color multiplies the view's RGB channels; white keeps its colors unchanged.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Color",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIViewport.Opacity": {
     "documentation": "Opacity multiplies the view's opacity from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Opacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/client/globaltype/UIViewportComponent.Added": {
@@ -22487,7 +22580,7 @@
   "@luduvo/server/global/Content.Headshot": {
     "documentation": "Headshot returns the texture asset id of a user's headshot portrait, or `nil` when the user has no platform account. Pass a player entity or positive user id; the user does not need to be in the server.",
     "learn_more_link": "https://docs.luduvo.com/reference/Content/#Headshot",
-    "code_sample": "-- Server script.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Name = \"HUD\"\nhud.Parent = World\n\nlocal slots = 0\nComponent.User.Added:Connect(function(player: Entity)\n    -- the label draws nothing until the portrait downloads\n    local portraitId = Content.Headshot(player)\n    local portrait = World.Spawn({\n        Box = {\n            Size = UIVector.fromPoints(96, 96),\n            Position = UIVector.fromPoints(20 + slots * 104, 20),\n        },\n        Image = { Image = portraitId or \"\" },\n    })\n    portrait.Parent = hud\n    slots += 1\nend)",
+    "code_sample": "-- Server script.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Name = \"HUD\"\nhud.Parent = World\n\nlocal slots = 0\nComponent.User.Added:Connect(function(player: Entity)\n    -- the label draws nothing until the portrait downloads\n    local portraitId = Content.Headshot(player)\n    local portrait = World.Spawn({\n        UIRect = {\n            Size = UIVector.fromPoints(96, 96),\n            Position = UIVector.fromPoints(20 + slots * 104, 20),\n        },\n        UIImage = { Asset = portraitId or \"\" },\n    })\n    portrait.Parent = hud\n    slots += 1\nend)",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -22643,11 +22736,12 @@
   },
   "@luduvo/server/global/Emoji.SkinTones": {
     "documentation": "SkinTones lists the skin tone names Info accepts, in picker order: `\"Default\"`, `\"Light\"`, `\"MediumLight\"`, `\"Medium\"`, `\"MediumDark\"`, and `\"Dark\"`.",
-    "code_sample": "-- Client script.\nfor _, tone in Emoji.SkinTones do\n\tlocal info = Emoji.Info(\"wave\", tone)\n\tif info then\n\t\tprint(tone .. \": \" .. info.Glyph)\n\tend\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Emoji/#SkinTones",
+    "code_sample": "-- Client script.\nfor _, tone in Emoji.SkinTones do\n    local info = Emoji.Info(\"wave\", tone)\n    if info then\n        print(tone .. \": \" .. info.Glyph)\n    end\nend",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Entity": {
@@ -22698,7 +22792,7 @@
     }
   },
   "@luduvo/server/global/Entity.LocalPosition": {
-    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity.",
+    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity. Animate it with `Tween.Play(e, Entity.LocalPosition, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalPosition, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalPosition",
     "code_sample": "-- Server script in a part.\nlocal lamp = World.Spawn({ Shape = \"Box\" })\nlamp.Parent = self\nlamp.LocalPosition = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = lamp.Position\nif pos then\n    print(pos.Y) -- prints 3\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -22710,7 +22804,7 @@
     }
   },
   "@luduvo/server/global/Entity.LocalRotation": {
-    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity.",
+    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity. Animate it with `Tween.Play(e, Entity.LocalRotation, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalRotation, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalRotation",
     "code_sample": "-- Server script in a part.\nlocal arm = World.Spawn({ Shape = \"Box\" })\narm.Parent = self\nself.Rotation = Rotation.fromEuler(Vector3.new(0, 90, 0))\narm.LocalRotation = Rotation.fromEuler(Vector3.new(0, 45, 0))\nlocal rot = arm.Rotation\nif rot then\n    print(math.round(rot:ToEuler().Y)) -- prints 135\nend",
     "default": "`Rotation.Identity`",
@@ -22781,7 +22875,7 @@
     }
   },
   "@luduvo/server/global/Field.Entity": {
-    "documentation": "Entity declares an optional entity reference field. Call `Field.Entity({ OnTargetDestroyed = \"Clear\" })` to clear the reference automatically when the target entity is destroyed, or `\"Keep\"` to retain the dead handle.",
+    "documentation": "Entity declares an optional entity reference field. Call `Field.Entity()` (or `Field.Entity({ OnTargetDestroyed = \"Clear\" })`) so strict Luau infers an entity or nil in `Net` payloads and `World.DefineComponent`. Passing `OnTargetDestroyed = \"Clear\"` clears the reference automatically when the target entity is destroyed; `\"Keep\"` retains the dead handle.",
     "learn_more_link": "https://docs.luduvo.com/reference/Field/#Entity",
     "code_sample": "-- Server script.\nlocal LockedTarget = World.DefineComponent(\"LockedTarget\", {\n    Actor = Field.Entity({ OnTargetDestroyed = \"Clear\" }),\n})\nprint(LockedTarget)",
     "read_only": true,
@@ -22835,54 +22929,60 @@
   },
   "@luduvo/server/global/Http": {
     "documentation": "Http sends outbound HTTP and HTTPS requests from server scripts. Every request function yields the calling coroutine until a response or transport error arrives and returns `(response, err)`, where `err` is an `HttpError` string on transport or policy failure and `nil` whenever an HTTP response arrived (even for 4xx and 5xx status codes; check `response.Ok` or `response.Status`).",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Http.Get": {
     "documentation": "Get sends an HTTP GET request to `url` with optional `HttpOptions`.",
-    "code_sample": "task.spawn(function()\n\tlocal res, err = Http.Get(\"https://api.example.com/v1/status\", {\n\t\tQuery = { region = \"us\", limit = 10 },\n\t\tTimeout = 3,\n\t})\n\tif err or not res then\n\t\twarn(\"GET failed: \" .. tostring(err))\n\t\treturn\n\tend\n\tlocal data, decodeErr = res:Json()\n\tif decodeErr then\n\t\twarn(\"bad JSON: \" .. decodeErr)\n\t\treturn\n\tend\n\tprint(res.Status, data)\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/#Get",
+    "code_sample": "task.spawn(function()\n    local res, err = Http.Get(\"https://api.example.com/v1/status\", {\n        Query = { region = \"us\", limit = 10 },\n        Timeout = 3,\n    })\n    if err or not res then\n        warn(\"GET failed: \" .. tostring(err))\n        return\n    end\n    local data, decodeErr = res:Json()\n    if decodeErr then\n        warn(\"bad JSON: \" .. decodeErr)\n        return\n    end\n    print(res.Status, data)\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Http.Post": {
     "documentation": "Post sends an HTTP POST request with a raw `string` or `buffer` body.",
-    "code_sample": "task.spawn(function()\n\tlocal res, err = Http.Post(\"https://api.example.com/v1/events\", \"ping\", {\n\t\tHeaders = { [\"Content-Type\"] = \"text/plain\" },\n\t})\n\tif err or not res then\n\t\twarn(\"POST failed: \" .. tostring(err))\n\t\treturn\n\tend\n\tprint(res.Status, res.Body)\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/#Post",
+    "code_sample": "task.spawn(function()\n    local res, err = Http.Post(\"https://api.example.com/v1/events\", \"ping\", {\n        Headers = { [\"Content-Type\"] = \"text/plain\" },\n    })\n    if err or not res then\n        warn(\"POST failed: \" .. tostring(err))\n        return\n    end\n    print(res.Status, res.Body)\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Http.PostJson": {
     "documentation": "PostJson encodes `value` as JSON, sets `Content-Type: application/json` when not already specified in `Headers`, and sends an HTTP POST request.",
-    "code_sample": "task.spawn(function()\n\tlocal res, err = Http.PostJson(\"https://api.example.com/v1/webhook\", {\n\t\tevent = \"round_end\",\n\t\twinner = \"Red\",\n\t})\n\tif err or not res then\n\t\twarn(\"PostJson failed: \" .. tostring(err))\n\t\treturn\n\tend\n\tprint(res.Status, res.Ok)\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/#PostJson",
+    "code_sample": "task.spawn(function()\n    local res, err = Http.PostJson(\"https://api.example.com/v1/webhook\", {\n        event = \"round_end\",\n        winner = \"Red\",\n    })\n    if err or not res then\n        warn(\"PostJson failed: \" .. tostring(err))\n        return\n    end\n    print(res.Status, res.Ok)\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Http.Request": {
     "documentation": "Request sends a full `HttpRequest` table and yields until the response arrives.",
-    "code_sample": "task.spawn(function()\n\tlocal res, err = Http.Request({\n\t\tMethod = \"PUT\",\n\t\tUrl = \"https://api.example.com/v1/scores\",\n\t\tHeaders = { [\"X-Api-Key\"] = \"demo\" },\n\t\tJson = { score = 42 },\n\t\tTimeout = 5,\n\t})\n\tif err or not res then\n\t\twarn(\"request failed: \" .. tostring(err))\n\t\treturn\n\tend\n\tprint(res.Status, res.Ok)\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/#Request",
+    "code_sample": "task.spawn(function()\n    local res, err = Http.Request({\n        Method = \"PUT\",\n        Url = \"https://api.example.com/v1/scores\",\n        Headers = { [\"X-Api-Key\"] = \"demo\" },\n        Json = { score = 42 },\n        Timeout = 5,\n    })\n    if err or not res then\n        warn(\"request failed: \" .. tostring(err))\n        return\n    end\n    print(res.Status, res.Ok)\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Http.UrlEncode": {
     "documentation": "UrlEncode percent-encodes `text` according to RFC 3986 unreserved rules for use in URL query strings.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Http/#UrlEncode",
     "code_sample": "local q = Http.UrlEncode(\"hello world & more\")\nprint(q)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Insets": {
@@ -22924,24 +23024,27 @@
   },
   "@luduvo/server/global/Json": {
     "documentation": "Json encodes Luau values to JSON text and decodes JSON text back into Luau values. Both client and server scripts can call `Json.Encode` and `Json.Decode`.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Json.Decode": {
     "documentation": "Decode parses a JSON string into a Luau value (`nil`, boolean, number, string, array table, or object table up to 32 levels deep).",
-    "code_sample": "local value, err = Json.Decode('{\"ok\":true,\"count\":3}')\nif err then\n\twarn(\"decode failed: \" .. err)\nelse\n\tprint(value)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/#Decode",
+    "code_sample": "local value, err = Json.Decode('{\"ok\":true,\"count\":3}')\nif err then\n    warn(\"decode failed: \" .. err)\nelse\n    print(value)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Json.Encode": {
     "documentation": "Encode converts a Luau value (`nil`, boolean, finite number, string, array table, or string-keyed object table up to 32 levels deep) into a JSON string.",
-    "code_sample": "local text, err = Json.Encode({ name = \"Ada\", scores = { 10, 20, 30 } })\nif err or not text then\n\twarn(\"encode failed: \" .. tostring(err))\nelse\n\tprint(text)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Json/#Encode",
+    "code_sample": "local text, err = Json.Encode({ name = \"Ada\", scores = { 10, 20, 30 } })\nif err or not text then\n    warn(\"encode failed: \" .. tostring(err))\nelse\n    print(text)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Locale": {
@@ -23114,7 +23217,7 @@
     }
   },
   "@luduvo/server/global/Materials.GetMaterials": {
-    "documentation": "GetMaterials returns an array of MaterialEntry tables with the asset id, name, pipeline, and surface model of every material in the place.",
+    "documentation": "GetMaterials returns an array of MaterialEntry tables with the asset id, name, pipeline, and surface model of every material in the place. Every `materials/<id>.matsrc` file in the place is a material of the place and loads with it, in the order of the file names. A material stays when its file goes, until `RemoveMaterial` removes it. A file whose `Name` another material already has does not load, and the server log names the file and that material. A `DefineMaterial` call fails with `name-taken` when a material file in the place already has its `Name`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Materials/#GetMaterials",
     "code_sample": "-- Server script.\nlocal materials = Materials.GetMaterials()\n\n-- count the materials in this place\nlocal count = #materials",
     "documentation_sources": {
@@ -23187,9 +23290,9 @@
     }
   },
   "@luduvo/server/global/Net.On": {
-    "documentation": "On registers a handler for a declared message and returns a `Connection`. On the server, the handler receives `(player, data?)` for a `ServerMsg`. On a client, the handler receives `(data?)` for a `ClientMsg`.",
+    "documentation": "On registers a handler for a declared message and returns a `Connection`. On the server, the handler receives `(player, data, viewTick)` for a `ServerMsg` with fields, or `(player, nil, viewTick)` for a fieldless `ServerMsg`. `viewTick` is the server-clamped fractional server tick the sender was rendering when it queued the message (1/256-tick resolution when matched to the sender's input stream, integer fallback otherwise, clamped to at most `Physics.MaxRewindTicks` ticks behind the current server tick and never negative). Every `ToServer` message receives `viewTick`, including unreliable `Timing = \"Arrival\"` messages; pass `{ AtTick = viewTick }` to server `Physics` queries (or save `viewTick` for a later `Update` tick) to interpolate character hitboxes at that exact pose, or `math.floor(viewTick)` when indexing a custom integer-tick history. `Timing = \"Input\"` additionally auto-rewinds synchronous `Physics` queries made inside the handler. On a client, the handler receives `(data?)` for a `ClientMsg`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Net/#On",
-    "code_sample": "-- Server script.\nlocal Interact = Net.ToServer(\"Interact\", {\n    Target = Field.Entity,\n})\n\nlocal conn = Net.On(Interact, function(player: Entity, data)\n    print(player.Name, data.Target)\nend)\nconn:Disconnect()",
+    "code_sample": "-- Server script.\nlocal Aim = Net.ToServer(\"Aim\", {\n    Origin = Vector3.Zero,\n    Direction = Vector3.ZAxis,\n}, {\n    Reliable = false,\n})\n\nlocal conn = Net.On(Aim, function(player: Entity, data, viewTick: number)\n    local hit = Physics.Raycast(data.Origin, data.Direction, 100, {\n        AtTick = viewTick,\n    })\n    if hit then\n        print(player.Name, hit.Entity)\n    end\nend)\nconn:Disconnect()",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -23426,11 +23529,12 @@
   },
   "@luduvo/server/global/Physics.MaxRewindTicks": {
     "documentation": "MaxRewindTicks is the maximum number of server ticks that `QueryOptions.AtTick` and server `Net.On` `viewTick` clamping can rewind character hitboxes behind the current server tick.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Physics/#MaxRewindTicks",
     "code_sample": "-- Server script.\nlocal maxLag = Physics.MaxRewindTicks\nprint(maxLag)",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/Physics.OverlapBox": {
@@ -23687,7 +23791,8 @@
     "learn_more_link": "https://docs.luduvo.com/reference/Prefabs/#Spawn",
     "code_sample": "-- Server script.\nlocal block = Prefabs.Spawn(\"Part\", {\n    Position = Vector3.new(24, 0, -50),\n})\nprint(block.Name)",
     "notes": [
-      "On a client, `Spawn` spawns only platform prefabs and raises an error for place prefabs, though `Exists` also finds place prefabs there."
+      "When the override table sets `Parent`, the prefab root keeps its saved world pose unless the table passes `Position` or `Rotation`. Pass `LocalPosition` and `LocalRotation` to place it in the parent's frame, matching `World.Spawn`.",
+      "On a client, `Spawn` spawns platform prefabs and place prefabs. The client copy of a place prefab has no server scripts and no server-only components. A place prefab over 1 MiB without them stays on the server, and `Spawn` raises an error for it on a client."
     ],
     "documentation_sources": {
       "notes": "website",
@@ -23775,7 +23880,7 @@
   "@luduvo/server/global/Rect.new": {
     "documentation": "`Rect.new` creates a rectangle from `minX`, `minY`, `maxX` and `maxY`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Rect/#new",
-    "code_sample": "-- Client script: a panel with rounded top corners only.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal radii = Rect.new(16, 16, 0, 0)\nlocal panel = World.Spawn({\n    Box = { Size = UIVector.fromPoints(300, 200) },\n    Panel = {},\n    UICornerRadii = {\n        CornerRadii = Insets.new(radii.Min.X, radii.Min.Y, radii.Max.X, radii.Max.Y),\n    },\n})\npanel.Parent = hud",
+    "code_sample": "-- Client script: a panel with rounded top corners only.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal radii = Rect.new(16, 16, 0, 0)\nlocal panel = World.Spawn({\n    UIRect = { Size = UIVector.fromPoints(300, 200) },\n    UIPanel = {},\n    UICornerRadii = {\n        Radii = Insets.new(radii.Min.X, radii.Min.Y, radii.Max.X, radii.Max.Y),\n    },\n})\npanel.Parent = hud",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -23844,7 +23949,7 @@
     }
   },
   "@luduvo/server/global/Store": {
-    "documentation": "Store saves values by key so they survive a server restart. Every place with the same owner shares a store by name: two places of one creator that open `\"profiles\"` read and write the same data. Use `CloudStore` when servers that run at the same time need to see each other's changes or resolve conflicts.",
+    "documentation": "Store saves values and integer scores so they survive a server restart. On a published place every server of the place shares the same backend data; in Studio or on a local server both key-value stores (`.ldvstore` and `.ldvlog`) and sorted stores (`.ldvsorted`) persist to disk in the project's `stores` directory (LDV_STORE_DIR, `stores` next to the place file, or `stores` in the working directory, in that order).",
     "learn_more_link": "https://docs.luduvo.com/reference/Store/",
     "scope": "server",
     "documentation_sources": {
@@ -23852,9 +23957,9 @@
     }
   },
   "@luduvo/server/global/Store.Open": {
-    "documentation": "Open opens or creates the store `name` and returns its `Store` handle. Opening the same name again returns the same store.",
+    "documentation": "Open opens or creates the key-value store `name` and returns its `Store` handle. Opening the same name again returns the same store.",
     "learn_more_link": "https://docs.luduvo.com/reference/Store/#Open",
-    "code_sample": "-- Server script: count how many times this server has started.\nlocal stats = Store.Open(\"server_stats\")\nlocal status, data = stats:Get(\"1\")\nlocal count = if status == \"Ok\" and type(data) == \"table\" then (data :: { starts: number }).starts else 0\nstats:Set(\"1\", { starts = count + 1 })\nprint(\"starts: \" .. tostring(count + 1))",
+    "code_sample": "local profiles = Store.Open(\"player_profiles\")\n\nComponent.User.Added:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local ok, err = profiles:Set(tostring(user.Id), { gold = 100 })\n    if not ok then\n        warn(tostring(err))\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
       "code_sample": "website",
@@ -23863,11 +23968,17 @@
   },
   "@luduvo/server/global/Store.OpenSorted": {
     "documentation": "OpenSorted opens or creates the sorted score store `name` and returns its `SortedStore` handle. A sorted store maps each key to a whole-number score and reads keys ordered by score; opening the same name again returns the same store.",
-    "code_sample": "local highScores = Store.OpenSorted(\"weekly_high_scores\")\n\nComponent.User.Added:Connect(function(player: Entity)\n\tlocal user = player.User\n\tif not user then\n\t\treturn\n\tend\n\tlocal ok, err = highScores:Set(tostring(user.Id), 0)\n\tif not ok then\n\t\twarn(tostring(err))\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/Store/#OpenSorted",
+    "code_sample": "local highScores = Store.OpenSorted(\"weekly_high_scores\")\n\nComponent.User.Added:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local ok, err = highScores:Set(tostring(user.Id), 0)\n    if not ok then\n        warn(tostring(err))\n    end\nend)",
+    "notes": [
+      "`Set` returns `false, \"KeyLimit\"` when the store already has 4,096 keys and `false, \"QuotaFull\"` when the place's storage quota is full.",
+      "Both local test servers and published servers persist sorted stores across restarts."
+    ],
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "notes": "website",
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/StyleBox": {
@@ -23914,16 +24025,16 @@
   "@luduvo/server/global/Tween.Create": {
     "documentation": "Create returns a `TweenBuilder` for animating several properties together over `seconds` before calling `:Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Tween/#Create",
-    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal handle = Tween.Create(platform, 2)\n    :To(Component.Position, Vector3.new(20, 10, 0))\n    :Play()\nhandle:Pause()",
+    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\nlocal arm = World.Spawn({\n    Shape = \"Box\",\n    Parent = platform,\n    LocalPosition = Vector3.Zero,\n})\n\nlocal handle = Tween.Create(arm, 2)\n    :To(Entity.LocalPosition, Vector3.new(0, 3, 0))\n    :To(Entity.LocalRotation, Rotation.fromEuler(Vector3.new(0, 90, 0)))\n    :Play()\nhandle:Pause()",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
     }
   },
   "@luduvo/server/global/Tween.Play": {
-    "documentation": "Play animates a component or field handle on `e` to `to` over `seconds` and returns a `Tween` handle.",
+    "documentation": "Play animates a component, field, or local transform handle (`Entity.LocalPosition`, `Entity.LocalRotation`) on `e` to `to` over `seconds` and returns a `Tween` handle.",
     "learn_more_link": "https://docs.luduvo.com/reference/Tween/#Play",
-    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal tween = Tween.Play(platform, Component.Position, Vector3.new(20, 10, 0), 3, {\n    Transition = \"Sine\",\n})\ntween.Finished:Connect(function()\n    print(\"arrived\")\nend)",
+    "code_sample": "-- Server script.\nlocal platform = World.Spawn({\n    Shape = \"Box\",\n    Position = Vector3.new(0, 10, 0),\n})\n\nlocal tween = Tween.Play(platform, Component.Position, Vector3.new(20, 10, 0), 3, {\n    Transition = \"Sine\",\n})\ntween.Finished:Connect(function()\n    print(\"arrived\")\nend)\n\nlocal panel = World.Spawn({\n    Shape = \"Box\",\n    Parent = platform,\n    LocalPosition = Vector3.Zero,\n})\nTween.Play(panel, Entity.LocalPosition, Vector3.new(0, 2, 0), 1)",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -23932,7 +24043,7 @@
   "@luduvo/server/global/UIVector": {
     "documentation": "UIVector is an immutable 2D UI coordinate combining fractional parent `Scale` (`Vector2`) and fixed `Points` (`Vector2`). Add, subtract, negate, or blend UIVectors with `+`, `-`, unary `-`, and `:Lerp`. See the `UIVector` type for instance fields and methods.",
     "learn_more_link": "https://docs.luduvo.com/reference/UIVector/",
-    "code_sample": "-- Client script: size a panel to half the parent plus 20 points.\nlocal panel = World.Spawn({ Box = {}, Panel = {} })\nlocal box = panel.Box\nif box then\n    box.Size = UIVector.new(0.5, 0.25, 20, 10)\nend",
+    "code_sample": "-- Client script: size a panel to half the parent plus 20 points.\nlocal panel = World.Spawn({ UIRect = {}, UIPanel = {} })\nlocal box = panel.UIRect\nif box then\n    box.Size = UIVector.new(0.5, 0.25, 20, 10)\nend",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -24025,7 +24136,7 @@
   "@luduvo/server/global/Vector2.new": {
     "documentation": "`Vector2.new` creates a 2D vector from `x` and `y`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Vector2/#new",
-    "code_sample": "-- Client script: a label centered on the screen.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal label = World.Spawn({\n    Box = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n    },\n    UITextSource = { Text = \"Ready?\" },\n})\nlabel.Parent = hud",
+    "code_sample": "-- Client script: a label centered on the screen.\nlocal hud = World.Spawn({ UIRoot = true })\nhud.Parent = World.Viewport.Screen\n\nlocal label = World.Spawn({\n    UIRect = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n    },\n    UITextSource = { Text = \"Ready?\" },\n})\nlabel.Parent = hud",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -24337,10 +24448,11 @@
   },
   "@luduvo/server/global/handles": {
     "documentation": "`handles` is a table of the entities picked for the script's entity in Studio, keyed by slot name. The engine fills it once, when the script starts: a slot with no target, an already-destroyed target, or a hidden target is `nil`, while a target destroyed later stays in the table as a destroyed entity. In a script under `scripts/autorun/`, `handles` is `nil`; see scripts that run for the whole place.",
-    "code_sample": "-- Server script in a part with handle slots Door and Switch.\nlocal door = handles.Door\nlocal switch = handles.Switch\nif not door or not switch then\n\treturn\nend\n\nswitch:On(Component.Collider.Touched, function()\n\tlocal pos = door.Position\n\tif pos then\n\t\tdoor.Position = pos + Vector3.new(0, 4, 0)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/handles/",
+    "code_sample": "-- Server script in a part with handle slots Door and Switch.\nlocal door = handles.Door\nlocal switch = handles.Switch\nif not door or not switch then\n    return\nend\n\nswitch:On(Component.Collider.Touched, function()\n    local pos = door.Position\n    if pos then\n        door.Position = pos + Vector3.new(0, 4, 0)\n    end\nend)",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/global/self": {
@@ -25598,7 +25710,7 @@
     }
   },
   "@luduvo/server/globaltype/CameraLens.FovAxis": {
-    "documentation": "FovAxis chooses which viewport axis FovY spans: 0 for view height, and 1 for view width.",
+    "documentation": "FovAxis chooses which viewport axis FovY spans: 0 for view height, and 1 for view width. Writing the names `\"Vertical\"` and `\"Horizontal\"` also works; reads return the number.",
     "learn_more_link": "https://docs.luduvo.com/reference/CameraLens/#FovAxis",
     "default": "`0`",
     "documentation_sources": {
@@ -26220,7 +26332,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.HeadColor": {
-    "documentation": "HeadColor is the color of the `Head` part when the part has no `Color` of its own, or `nil` for the default head color.",
+    "documentation": "HeadColor is the color of the `Head` part when the part has no `Color` of its own, or `nil` for the default head color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#HeadColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -26229,7 +26341,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.LeftArmColor": {
-    "documentation": "LeftArmColor is the color of the `LeftArm` part when the part has no `Color` of its own, or `nil` for the default left-arm color.",
+    "documentation": "LeftArmColor is the color of the `LeftArm` part when the part has no `Color` of its own, or `nil` for the default left-arm color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#LeftArmColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -26238,7 +26350,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.LeftLegColor": {
-    "documentation": "LeftLegColor is the color of the `LeftLeg` part when the part has no `Color` of its own, or `nil` for the default left-leg color.",
+    "documentation": "LeftLegColor is the color of the `LeftLeg` part when the part has no `Color` of its own, or `nil` for the default left-leg color (`Color.new(0.13, 0.34, 0.58)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#LeftLegColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -26256,7 +26368,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.RightArmColor": {
-    "documentation": "RightArmColor is the color of the `RightArm` part when the part has no `Color` of its own, or `nil` for the default right-arm color.",
+    "documentation": "RightArmColor is the color of the `RightArm` part when the part has no `Color` of its own, or `nil` for the default right-arm color (`Color.new(0.96, 0.80, 0.69)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#RightArmColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -26265,7 +26377,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.RightLegColor": {
-    "documentation": "RightLegColor is the color of the `RightLeg` part when the part has no `Color` of its own, or `nil` for the default right-leg color.",
+    "documentation": "RightLegColor is the color of the `RightLeg` part when the part has no `Color` of its own, or `nil` for the default right-leg color (`Color.new(0.13, 0.34, 0.58)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#RightLegColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -26283,7 +26395,7 @@
     }
   },
   "@luduvo/server/globaltype/CharacterAppearance.TorsoColor": {
-    "documentation": "TorsoColor is the color of the `Torso` part when the part has no `Color` of its own, or `nil` for the default torso color.",
+    "documentation": "TorsoColor is the color of the `Torso` part when neither the `Torso` part nor the character root has a `Color` of its own, or `nil` for the default torso color (`Color.new(0.13, 0.53, 0.15)`).",
     "learn_more_link": "https://docs.luduvo.com/reference/CharacterAppearance/#TorsoColor",
     "default": "`nil`",
     "documentation_sources": {
@@ -28261,7 +28373,7 @@
     }
   },
   "@luduvo/server/globaltype/Component": {
-    "documentation": "Component is a typed component handle found in the `Component` namespace (such as `Component.Body` or `Component.PathFollower`) or returned by `World.DefineComponent`. Pass it to `Entity:Add`, `Entity:Has`, `Entity:Remove`, and `World.Query`, and connect to its lifecycle signals.",
+    "documentation": "Component is a typed component handle found in the `Component` namespace (such as `Component.Body` or `Component.PathFollower`), looked up without throwing via `Component.Find(name)`, or returned by `World.DefineComponent`. Read a handle's canonical name with `Component.NameOf(handle)`. Pass it to `Entity:Add`, `Entity:Has`, `Entity:Remove`, and `World.Query`, and connect to its lifecycle signals.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Component/",
     "documentation_sources": {
       "documentation": "website"
@@ -29270,7 +29382,7 @@
     }
   },
   "@luduvo/server/globaltype/ComponentSignal": {
-    "documentation": "ComponentSignal is a world-wide signal on a component handle, such as `Component.User.Added`, `Component.User.Removed`, or `Component.Button.Clicked`. Handlers receive the entity first followed by any signal payload arguments. To listen on one entity, pass the same handle to `entity:On(signal, fn)`.",
+    "documentation": "ComponentSignal is a world-wide signal on a component handle, such as `Component.User.Added`, `Component.User.Removed`, or `Component.UIButton.Clicked`. Handlers receive the entity first followed by any signal payload arguments. To listen on one entity, pass the same handle to `entity:On(signal, fn)`.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/ComponentSignal/",
     "documentation_sources": {
       "documentation": "website"
@@ -29681,7 +29793,7 @@
     "read_only": true
   },
   "@luduvo/server/globaltype/DynamicImage": {
-    "documentation": "DynamicImage is a client-only runtime RGBA texture handle created by `DynamicImage.new`. Assign Asset to a UI `Image`, `Decal`, or material texture property to display it.",
+    "documentation": "DynamicImage is a client-only runtime RGBA texture handle created by `DynamicImage.new`. Assign Asset to a `UIImage`, `Decal`, or material texture property to display it.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/DynamicImage/",
     "documentation_sources": {
       "documentation": "website"
@@ -30120,26 +30232,29 @@
   },
   "@luduvo/server/globaltype/Entity.GetColor": {
     "documentation": "GetColor returns this entity's effective `Color` with opacity in `A` (`1 - transparency`), or `nil` when the entity has no `Color` component and is not a character body part.",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetColor",
     "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\", Color = Color.new(0.2, 0.5, 0.8) })\nlocal c = part:GetColor()\nprint(c and c.R, c and c.G, c and c.B, c and c.A)",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/Entity.GetComponents": {
     "documentation": "GetComponents returns an array of component and defined tag handles currently attached to this entity, matching the canonical schemas visible to `Component.Find`.",
-    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nfor _, handle in part:GetComponents() do\n\tprint(Component.NameOf(handle))\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetComponents",
+    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nfor _, handle in part:GetComponents() do\n    print(Component.NameOf(handle))\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/Entity.GetHandle": {
     "documentation": "GetHandle returns the target entity assigned to the named script handle slot on this entity, or nil when the slot is unset or its target is destroyed or hidden.",
-    "code_sample": "-- Server script.\nlocal door = self:GetHandle(\"Door\")\nif door then\n\tprint(door.Name)\nend",
+    "learn_more_link": "https://docs.luduvo.com/reference/Entity/#GetHandle",
+    "code_sample": "-- Server script.\nlocal door = self:GetHandle(\"Door\")\nif door then\n    print(door.Name)\nend",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/Entity.GetSignal": {
@@ -30152,9 +30267,9 @@
     }
   },
   "@luduvo/server/globaltype/Entity.Has": {
-    "documentation": "Has returns true when this entity currently has the given component, tag, or relationship pair.",
+    "documentation": "Has returns true when this entity currently has the given component handle, component name, tag, or relationship pair. An unknown string name returns false without an error or warning.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Has",
-    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nprint(part:Has(Component.Position)) -- prints true",
+    "code_sample": "-- Server script.\nlocal part = World.Spawn({ Position = Vector3.Zero, Shape = \"Box\" })\nprint(part:Has(Component.Position)) -- prints true\nprint(part:Has(\"Shape\")) -- prints true\nprint(part:Has(\"NoSuchComponent\")) -- prints false",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -30188,7 +30303,7 @@
     }
   },
   "@luduvo/server/globaltype/Entity.LocalPosition": {
-    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity.",
+    "documentation": "LocalPosition is the offset of the entity from its nearest positioned ancestor, in units. Without a positioned ancestor, it is the last value written, or (0, 0, 0), and a write does not move the entity. Animate it with `Tween.Play(e, Entity.LocalPosition, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalPosition, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalPosition",
     "code_sample": "-- Server script in a part.\nlocal lamp = World.Spawn({ Shape = \"Box\" })\nlamp.Parent = self\nlamp.LocalPosition = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = lamp.Position\nif pos then\n    print(pos.Y) -- prints 3\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -30199,7 +30314,7 @@
     }
   },
   "@luduvo/server/globaltype/Entity.LocalRotation": {
-    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity.",
+    "documentation": "LocalRotation is the rotation of the entity relative to its nearest positioned ancestor. Without a positioned ancestor, it is the last value written, or `Rotation.Identity`, and a write does not turn the entity. Animate it with `Tween.Play(e, Entity.LocalRotation, target, seconds)` or `Tween.Create(e, seconds):To(Entity.LocalRotation, target):Play()`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#LocalRotation",
     "code_sample": "-- Server script in a part.\nlocal arm = World.Spawn({ Shape = \"Box\" })\narm.Parent = self\nself.Rotation = Rotation.fromEuler(Vector3.new(0, 90, 0))\narm.LocalRotation = Rotation.fromEuler(Vector3.new(0, 45, 0))\nlocal rot = arm.Rotation\nif rot then\n    print(math.round(rot:ToEuler().Y)) -- prints 135\nend",
     "default": "`Rotation.Identity`",
@@ -30316,7 +30431,7 @@
     }
   },
   "@luduvo/server/globaltype/Entity.Position": {
-    "documentation": "Position is the position of the entity in the world, in units. Descendants move with it. On a user interface element, `Position` is a `UIVector` that places the element in its parent; read it typed through `Box`.",
+    "documentation": "Position is the position of the entity in the world, in units. Descendants move with it. On a user interface element, `Position` is a `UIVector` that places the element in its parent; read it typed through `UIRect`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Position",
     "code_sample": "-- Server script in a part with a light above it.\nif self.Body then self.Body.Motion = \"Static\" end\nlocal light = World.Spawn({ Shape = \"Box\" })\nif light.Body then light.Body.Motion = \"Static\" end\nlight.Parent = self\nlight.Position = Vector3.new(0, 3, 0)\n\nself.Position = Vector3.new(10, 0, 0)\nlocal pos = light.Position\nif pos then\n    print(pos.X) -- prints 10\nend",
     "default": "`Vector3.new(0, 0, 0)`",
@@ -30386,7 +30501,7 @@
     }
   },
   "@luduvo/server/globaltype/Entity.Size": {
-    "documentation": "Size is the size of the entity along its local axes in units: (width, height, depth). On a user interface element, `Size` is a `UIVector` relative to its parent; read it typed through `Box`.",
+    "documentation": "Size is the size of the entity along its local axes in units: (width, height, depth). On a user interface element, `Size` is a `UIVector` relative to its parent; read it typed through `UIRect`.",
     "learn_more_link": "https://docs.luduvo.com/reference/Entity/#Size",
     "default": "`Vector3.new(0, 0, 0)`",
     "documentation_sources": {
@@ -31551,6 +31666,7 @@
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpOptions": {
+    "learn_more_link": "https://docs.luduvo.com/reference/types/HttpOptions/",
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpOptions.Headers": {
@@ -31569,6 +31685,7 @@
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpRequest": {
+    "learn_more_link": "https://docs.luduvo.com/reference/types/HttpRequest/",
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpRequest.Body": {
@@ -31599,6 +31716,7 @@
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpResponse": {
+    "learn_more_link": "https://docs.luduvo.com/reference/types/HttpResponse/",
     "scope": "server"
   },
   "@luduvo/server/globaltype/HttpResponse.Body": {
@@ -35517,7 +35635,7 @@
     }
   },
   "@luduvo/server/globaltype/QueryOptions.AtTick": {
-    "documentation": "AtTick rewinds character hitboxes on a server `Raycast` to a past server tick (up to 64 ticks back). Other colliders and other query functions ignore `AtTick`. A client `Raycast` ignores `AtTick`, tests the poses that client draws, and prints a warning once per run.",
+    "documentation": "AtTick rewinds character hitboxes on server `Physics` casts and overlaps to a past server tick (up to `Physics.MaxRewindTicks` ticks back, backed by a 64-tick pose ring). Fractional ticks interpolate linearly between adjacent stored character poses. Non-character colliders test their current poses, and passing `AtTick` on a client raises an error.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/QueryOptions/#AtTick",
     "default": "`nil`",
     "scope": "server",
@@ -36443,54 +36561,60 @@
   },
   "@luduvo/server/globaltype/SortedStore": {
     "documentation": "SortedStore is a persistent leaderboard of whole-number scores opened with `Store.OpenSorted`. See `Store` for file paths, request budgets, and store limits. Keys are strings of 1 to 128 printable characters, and scores are whole numbers strictly within `(-2^53, 2^53)`.",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/SortedStore.Get": {
     "documentation": "Get loads the score saved under `key` and returns `(score, err)`. A missing key returns `nil, nil`; a failure returns `nil, err`.",
-    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n\tlocal score, err = wins:Get(\"1001\")\n\tif not err then\n\t\tprint(score or 0)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/#Get",
+    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n    local score, err = wins:Get(\"1001\")\n    if not err then\n        print(score or 0)\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/SortedStore.Increment": {
     "documentation": "Increment adds whole-number `delta` to `key` atomically (starting from `0` if absent) and returns `(score, err)`. If the new score would reach `2^53` in magnitude, `Increment` returns `nil, \"TooLarge\"`.",
-    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n\tlocal score, err = wins:Increment(\"1001\", 1)\n\tif not err then\n\t\tprint(score)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/#Increment",
+    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n    local score, err = wins:Increment(\"1001\", 1)\n    if not err then\n        print(score)\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/SortedStore.Range": {
     "documentation": "Range loads up to `Limit` (1 to 100, default 100) `{ Key, Score }` entries ordered by score (`Order = \"Descending\"` by default, or `\"Ascending\"`) and returns `(entries, err)`. Optional `Min`, `Max`, and `After` fields bound the score range or continue after the last entry of the previous page.",
-    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n\tlocal entries, err = wins:Range({ Order = \"Descending\", Limit = 10 })\n\tif err or not entries then\n\t\twarn(tostring(err))\n\t\treturn\n\tend\n\tfor rank, entry in entries do\n\t\tprint(rank, entry.Key, entry.Score)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/#Range",
+    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n    local entries, err = wins:Range({ Order = \"Descending\", Limit = 10 })\n    if err or not entries then\n        warn(tostring(err))\n        return\n    end\n    for rank, entry in entries do\n        print(rank, entry.Key, entry.Score)\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/SortedStore.Remove": {
     "documentation": "Remove deletes `key` from the sorted store and returns `(ok, err)`. Remove is idempotent: both a deleted key and an already-missing key return `true, nil`.",
-    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n\tassert(wins:Remove(\"1001\"))\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/#Remove",
+    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\ntask.spawn(function()\n    assert(wins:Remove(\"1001\"))\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/SortedStore.Set": {
     "documentation": "Set saves a whole-number `score` under `key` and returns `(ok, err)`: `true, nil` on success or `false, err` on failure.",
-    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\nComponent.User.Added:Connect(function(player: Entity)\n\tlocal user = player.User\n\tif not user then\n\t\treturn\n\tend\n\tlocal ok, err = wins:Set(tostring(user.Id), 1)\n\tif not ok then\n\t\twarn(tostring(err))\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/SortedStore/#Set",
+    "code_sample": "local wins = Store.OpenSorted(\"total_wins\")\n\nComponent.User.Added:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local ok, err = wins:Set(tostring(user.Id), 1)\n    if not ok then\n        warn(tostring(err))\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/Sound": {
@@ -37130,7 +37254,7 @@
     "read_only": true
   },
   "@luduvo/server/globaltype/Store": {
-    "documentation": "Store reads and writes per-key values in a local server save file opened with `Store.Open`; see `Store` for file paths. Keys are strings of 1 to 128 bytes, up to 4,096 unique keys per store. Every method returns a `StoreStatus` first.",
+    "documentation": "Store is a persistent key-value collection opened with `Store.Open`. See `Store` for file paths, request budgets, and size limits.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Store/",
     "scope": "server",
     "documentation_sources": {
@@ -37138,9 +37262,9 @@
     }
   },
   "@luduvo/server/globaltype/Store.Get": {
-    "documentation": "Get reads `key` from memory and returns `(status, value)`. When `key` has no entry, `Get` returns `\"Ok\", nil`.",
+    "documentation": "Get loads the value saved under `key` and returns `(value, err, version)`. A missing key returns `nil, nil, nil`; a failure returns `nil, err, nil`.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Store/#Get",
-    "code_sample": "-- Server script.\nlocal saves = Store.Open(\"player_gold\")\nsaves:Set(\"1001\", { gold = 50 })\n\nlocal status, data = saves:Get(\"1001\")\nif status == \"Ok\" and type(data) == \"table\" then\n    print((data :: { gold: number }).gold)\nend",
+    "code_sample": "local profiles = Store.Open(\"profiles\")\nlocal gold: { [number]: number } = {}\n\nComponent.User.Added:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local data, err = profiles:Get(tostring(user.Id))\n    if err then\n        warn(\"could not load profile: \" .. err)\n        return\n    end\n    gold[user.Id] = if type(data) == \"table\" then (data :: { gold: number }).gold else 0\nend)",
     "scope": "server",
     "documentation_sources": {
       "code_sample": "website",
@@ -37149,17 +37273,18 @@
   },
   "@luduvo/server/globaltype/Store.ListKeys": {
     "documentation": "ListKeys lists keys in key order and returns `(keys, err)`. Pass `{ After = lastKey, Limit = 100 }` to page through results.",
-    "code_sample": "local profiles = Store.Open(\"profiles\")\n\ntask.spawn(function()\n\tlocal after: string? = nil\n\twhile true do\n\t\tlocal keys, err = profiles:ListKeys({ After = after, Limit = 100 })\n\t\tif err or not keys or #keys == 0 then\n\t\t\tbreak\n\t\tend\n\t\tfor _, key in keys do\n\t\t\tprint(key)\n\t\tend\n\t\tif #keys < 100 then\n\t\t\tbreak\n\t\tend\n\t\tafter = keys[#keys]\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/Store/#ListKeys",
+    "code_sample": "local profiles = Store.Open(\"profiles\")\n\ntask.spawn(function()\n    local after: string? = nil\n    while true do\n        local keys, err = profiles:ListKeys({ After = after, Limit = 100 })\n        if err or not keys or #keys == 0 then\n            break\n        end\n        for _, key in keys do\n            print(key)\n        end\n        if #keys < 100 then\n            break\n        end\n        after = keys[#keys]\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/Store.Remove": {
-    "documentation": "Remove deletes `key` from the store and returns `(status, removed)`.",
+    "documentation": "Remove deletes the record saved under `key` and returns `(ok, err)`. Remove is idempotent: both a deleted key and an already-missing key return `true, nil`. A backend or budget failure returns `false, err`.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Store/#Remove",
-    "code_sample": "-- Server script.\nlocal saves = Store.Open(\"player_gold\")\nlocal status, removed = saves:Remove(\"1001\")\nprint(status, removed)",
+    "code_sample": "local profiles = Store.Open(\"profiles\")\n\ntask.spawn(function()\n    assert(profiles:Remove(\"42\"))\nend)",
     "scope": "server",
     "documentation_sources": {
       "code_sample": "website",
@@ -37167,9 +37292,9 @@
     }
   },
   "@luduvo/server/globaltype/Store.Set": {
-    "documentation": "Set writes `value` under `key` and returns a `StoreStatus`. A value is a finite number, boolean, string, finite `Vector3`, buffer, or nested table (up to 8 levels and 65,536 encoded bytes). Passing `nan` or infinity raises an error.",
+    "documentation": "Set saves `value` under `key` and returns `(ok, err, version)`: `true, nil, version` on success or `false, err, nil` on failure. Pass `{ IfVersion = version }` to fail with `\"Conflict\"` if another writer updated the key first, or `{ IfMissing = true }` to create the key only when absent.",
     "learn_more_link": "https://docs.luduvo.com/reference/types/Store/#Set",
-    "code_sample": "-- Server script.\nlocal saves = Store.Open(\"player_gold\")\nlocal status = saves:Set(\"1001\", { gold = 120, home = Vector3.new(0, 5, 0) })\nif status == \"Ok\" then\n    local _, saved = saves:Get(\"1001\")\n    if type(saved) == \"table\" then\n        print((saved :: { gold: number }).gold)\n    end\nend",
+    "code_sample": "local profiles = Store.Open(\"profiles\")\nlocal gold: { [number]: number } = {}\n\nComponent.User.Removed:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local profile = { gold = gold[user.Id] or 0 }\n    local ok, err = profiles:Set(tostring(user.Id), profile)\n    if not ok then\n        warn(\"could not save profile: \" .. tostring(err))\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
       "code_sample": "website",
@@ -37178,11 +37303,12 @@
   },
   "@luduvo/server/globaltype/Store.Update": {
     "documentation": "Update loads a record, passes `(value, version)` to `fn`, saves the value `fn` returns, and returns `(value, nil, version)`. If `fn` returns `nil`, Update leaves the record unchanged and returns `nil, \"Cancelled\", nil`. On a version conflict, `fn` runs again up to 3 times before returning `nil, \"Conflict\", nil`.",
-    "code_sample": "local profiles = Store.Open(\"profiles\")\n\nComponent.User.Added:Connect(function(player: Entity)\n\tlocal user = player.User\n\tif not user then\n\t\treturn\n\tend\n\tlocal updated, err = profiles:Update(tostring(user.Id), function(data)\n\t\tlocal gold = if type(data) == \"table\" then (data :: { gold: number }).gold else 0\n\t\treturn { gold = gold + 10 }\n\tend)\n\tif err then\n\t\twarn(\"could not update profile: \" .. err)\n\telse\n\t\tprint(updated)\n\tend\nend)",
+    "learn_more_link": "https://docs.luduvo.com/reference/types/Store/#Update",
+    "code_sample": "local profiles = Store.Open(\"profiles\")\n\nComponent.User.Added:Connect(function(player: Entity)\n    local user = player.User\n    if not user then\n        return\n    end\n    local updated, err = profiles:Update(tostring(user.Id), function(data)\n        local gold = if type(data) == \"table\" then (data :: { gold: number }).gold else 0\n        return { gold = gold + 10 }\n    end)\n    if err then\n        warn(\"could not update profile: \" .. err)\n    else\n        print(updated)\n    end\nend)",
     "scope": "server",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/StoreError": {
@@ -37487,7 +37613,7 @@
     "read_only": true
   },
   "@luduvo/server/globaltype/SurfaceView": {
-    "documentation": "SurfaceView shows what a camera sees, a portal or a mirror on one face of a part. Add `SurfaceView` to a part with `ViewMode = \"Portal\"` or `ViewMode = \"Mirror\"` to configure its ViewMode.",
+    "documentation": "SurfaceView shows what a camera sees, a portal or a mirror on one face of a part (for a 2D interactive UI canvas on a part face, use `UISurface`). Add `SurfaceView` to a part with `ViewMode = \"Portal\"` or `ViewMode = \"Mirror\"` to configure its ViewMode.",
     "learn_more_link": "https://docs.luduvo.com/reference/SurfaceView/",
     "code_sample": "-- Server script in a part: link it with a new part as a two-way portal.\nlocal exit = World.Spawn({ Shape = \"Box\", Body = { Motion = \"Static\" } })\nexit.Position = (self.Position or Vector3.Zero) + Vector3.new(0, 0, 40)\nexit.Parent = World\nlocal here = World.Spawn({\n    Shape = \"Box\",\n    SurfaceView = { ViewMode = \"Portal\", ViewTarget = exit },\n})\nhere.Parent = self\nlocal back = World.Spawn({\n    Shape = \"Box\",\n    SurfaceView = { ViewMode = \"Portal\", ViewTarget = self },\n})\nback.Parent = exit",
     "documentation_sources": {
@@ -38477,82 +38603,95 @@
   },
   "@luduvo/server/globaltype/UIBillboard": {
     "documentation": "UIBillboard anchors a 2D UI canvas to a 3D world entity so it always faces the camera. Access it through `entity.UIBillboard`. For a lightweight camera-facing single-line 3D text label without child UI widgets, use `Billboard` instead.",
-    "code_sample": "-- Server script.\nlocal tag = World.Spawn({\n\tUIBillboard = {\n\t\tWidth = 140,\n\t\tHeight = 36,\n\t\tUnitsOffset = Vector3.new(0, 2.5, 0),\n\t\tMaxDistance = 60,\n\t},\n})\ntag.Parent = self",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/",
+    "code_sample": "-- Server script.\nlocal tag = World.Spawn({\n    UIBillboard = {\n        Width = 140,\n        Height = 36,\n        UnitsOffset = Vector3.new(0, 2.5, 0),\n        MaxDistance = 60,\n    },\n})\ntag.Parent = self",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.AlwaysOnTop": {
     "documentation": "AlwaysOnTop draws the canvas over world geometry instead of depth-testing behind walls.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AlwaysOnTop",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.AnchorX": {
     "documentation": "AnchorX is the horizontal point on the canvas placed at the anchor: 0 is the left edge and 1 is the right edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AnchorX",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.AnchorY": {
     "documentation": "AnchorY is the vertical point on the canvas placed at the anchor: 0 is the top edge and 1 is the bottom edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#AnchorY",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.ClampToScreen": {
     "documentation": "ClampToScreen keeps the canvas on screen when its world anchor moves outside the viewport.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#ClampToScreen",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.EdgeFadeEnd": {
     "documentation": "EdgeFadeEnd is the normalized device coordinate distance past the screen edge where a clamped canvas hides; 0 never hides.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#EdgeFadeEnd",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.EdgeFadeStart": {
     "documentation": "EdgeFadeStart is the normalized device coordinate distance past the screen edge where a clamped canvas starts fading.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#EdgeFadeStart",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.Height": {
     "documentation": "Height is the canvas height in UI points, scaled like the HUD.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Height",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.MaxDistance": {
     "documentation": "MaxDistance hides the canvas past this distance in world units, fading over the last 30 percent; 0 never hides by distance.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#MaxDistance",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.Target": {
     "documentation": "Target is the entity the canvas floats over; nil uses the entity's parent.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Target",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.UnitsOffset": {
     "documentation": "UnitsOffset shifts the canvas in camera space: X right, Y up, and Z toward the camera, in world units.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#UnitsOffset",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.ViewerDistance": {
     "documentation": "ViewerDistance hides the canvas past this distance from the viewer's character, fading over the last 30 percent; 0 never hides.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#ViewerDistance",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboard.Width": {
     "documentation": "Width is the canvas width in UI points, scaled like the HUD.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIBillboard/#Width",
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIBillboardComponent.Added": {
@@ -39071,8 +39210,11 @@
   },
   "@luduvo/server/globaltype/UIDialog.Title": {
     "documentation": "Title is the title shown at the top of the dialog.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIDialog/#Title",
+    "default": "`\"\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIDialogComponent.Added": {
@@ -39309,28 +39451,38 @@
   },
   "@luduvo/server/globaltype/UIGradient": {
     "documentation": "UIGradient fades the `UIPanel` plate of its entity from one color to another. The plate color is multiplied by StartColor at the start edge and by EndColor at the end edge, blending in a straight line between them along Direction. The alpha of each stop multiplies the plate's alpha, so a stop with alpha 0 fades the plate out.",
-    "code_sample": "local screen = World.Spawn({ UIRoot = true })\nlocal banner = World.Spawn({\n\tUIRect = {},\n\tUIPanel = { Color = Color.new(0.2, 0.4, 0.9) },\n\tUIGradient = { EndColor = Color.new(1, 1, 1, 0), Direction = \"Right\" },\n})\nbanner.Parent = screen",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/",
+    "code_sample": "local screen = World.Spawn({ UIRoot = true })\nlocal banner = World.Spawn({\n    UIRect = {},\n    UIPanel = { Color = Color.new(0.2, 0.4, 0.9) },\n    UIGradient = { EndColor = Color.new(1, 1, 1, 0), Direction = \"Right\" },\n})\nbanner.Parent = screen",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGradient.Direction": {
     "documentation": "Direction is the way the gradient runs from start to end: `\"Down\"` from the top edge to the bottom, `\"Right\"` from left to right, `\"Up\"` from the bottom to the top, or `\"Left\"` from right to left.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#Direction",
+    "default": "`\"Down\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGradient.EndColor": {
     "documentation": "EndColor multiplies the plate color at the edge where the gradient ends. `Color.new(1, 1, 1, 0)` fades the plate out toward that edge.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#EndColor",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGradient.StartColor": {
     "documentation": "StartColor multiplies the plate color at the edge where the gradient starts. `Color.new(1, 1, 1, 1)` keeps the plate color there.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGradient/#StartColor",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGradientComponent.Added": {
@@ -39364,8 +39516,11 @@
   },
   "@luduvo/server/globaltype/UIGraph.Offset": {
     "documentation": "Offset is the pan offset of the graph canvas in pixels.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGraph/#Offset",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGraph.WireCurvature": {
@@ -39379,8 +39534,11 @@
   },
   "@luduvo/server/globaltype/UIGraph.Zoom": {
     "documentation": "Zoom is the zoom scale of the graph canvas.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIGraph/#Zoom",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIGraphComponent.Added": {
@@ -40455,14 +40613,20 @@
   },
   "@luduvo/server/globaltype/UIPlot.Color": {
     "documentation": "Color is the `Color` used to draw plot lines or bars.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Color",
+    "default": "`Color.new(0.23, 0.51, 0.96)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIPlot.Opacity": {
     "documentation": "Opacity is the opacity of the plot lines or bars, from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Opacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIPlot.SampleCount": {
@@ -40494,8 +40658,11 @@
   },
   "@luduvo/server/globaltype/UIPlot.Type": {
     "documentation": "Type selects how samples render: `\"Lines\"` connects adjacent points and `\"Bars\"` draws vertical bars from zero.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIPlot/#Type",
+    "default": "`\"Lines\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIPlotComponent.Added": {
@@ -40706,72 +40873,99 @@
   },
   "@luduvo/server/globaltype/UIRect": {
     "documentation": "UIRect gives a 2D interface entity its layout position, size, anchor, sizing mode, and resolved screen rectangle. Parent screen-space trees under `World.Viewport.Screen`.",
-    "code_sample": "-- Client script: center a 200x60 panel on screen.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal card = World.Spawn({\n\tUIRect = {\n\t\tAnchorPoint = Vector2.new(0.5, 0.5),\n\t\tPosition = UIVector.fromScale(0.5, 0.5),\n\t\tSize = UIVector.fromPoints(200, 60),\n\t},\n\tUIPanel = {},\n})\ncard.Parent = screen",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/",
+    "code_sample": "-- Client script: center a 200x60 panel on screen.\nlocal screen = World.Spawn({ UIRoot = true })\nscreen.Parent = World.Viewport.Screen\nlocal card = World.Spawn({\n    UIRect = {\n        AnchorPoint = Vector2.new(0.5, 0.5),\n        Position = UIVector.fromScale(0.5, 0.5),\n        Size = UIVector.fromPoints(200, 60),\n    },\n    UIPanel = {},\n})\ncard.Parent = screen",
     "documentation_sources": {
-      "documentation": "studio",
-      "code_sample": "studio"
+      "code_sample": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.AnchorPoint": {
     "documentation": "AnchorPoint is the point of the element that Position places, as a fraction of its size: `(0, 0)` is top-left, `(0.5, 0.5)` is center, and `(1, 1)` is bottom-right.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#AnchorPoint",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.AspectRatio": {
     "documentation": "AspectRatio is the target width divided by height; 0 keeps the box given by Size. Non-zero picks the largest rectangle matching this ratio that fits inside Size.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#AspectRatio",
+    "default": "`0`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.MaxSize": {
     "documentation": "MaxSize is the largest size layout assigns to the element; zero sets no limit. MinSize wins when larger.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#MaxSize",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.MinSize": {
     "documentation": "MinSize is the smallest width and height in UI points layout assigns; zero sets no minimum. Wins over MaxSize.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#MinSize",
+    "default": "`Vector2.new(0, 0)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.Position": {
     "documentation": "Position places the element's AnchorPoint inside its parent as a `UIVector` combining parent scale and UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#Position",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.ScreenPosition": {
     "documentation": "ScreenPosition is the laid-out top-left position of the element on screen, in UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#ScreenPosition",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.ScreenSize": {
     "documentation": "ScreenSize is the laid-out width and height of the element on screen, in UI points.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#ScreenSize",
     "read_only": true,
     "documentation_sources": {
-      "documentation": "studio"
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.Size": {
     "documentation": "Size sets the element's width and height as a `UIVector` when SizeModeX or SizeModeY is `\"Fixed\"`.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#Size",
+    "default": "`UIVector.Zero`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.SizeModeX": {
     "documentation": "SizeModeX picks how width is laid out: `\"Fixed\"` uses Size, `\"Fit\"` shrink-wraps children, and `\"Grow\"` shares remaining parent width.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#SizeModeX",
+    "default": "`\"Fixed\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRect.SizeModeY": {
     "documentation": "SizeModeY picks how height is laid out, with the same modes as SizeModeX.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIRect/#SizeModeY",
+    "default": "`\"Fixed\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIRectComponent.Added": {
@@ -41645,8 +41839,11 @@
   },
   "@luduvo/server/globaltype/UITextInput.CursorOpacity": {
     "documentation": "CursorOpacity is the opacity of the text caret, from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#CursorOpacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UITextInput.MaxLength": {
@@ -41669,8 +41866,11 @@
   },
   "@luduvo/server/globaltype/UITextInput.Placeholder": {
     "documentation": "Placeholder is the hint string shown while the box is empty and unfocused.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UITextInput/#Placeholder",
+    "default": "`\"\"`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UITextInputComponent.Added": {
@@ -42210,9 +42410,9 @@
     "read_only": true
   },
   "@luduvo/server/globaltype/UIViewport": {
-    "documentation": "UIViewport draws the world as a camera sees it inside a UI element's box. Spawn an entity with `Box` and `UIViewport` components to render a camera view inside UI.",
+    "documentation": "UIViewport draws the world as a camera sees it inside a UI element's box. Spawn an entity with `UIRect` and `UIViewport` components to render a camera view inside UI.",
     "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/",
-    "code_sample": "-- Client script: show the world from a second camera.\nlocal cam = World.Spawn({ CameraLens = {}, Position = Vector3.new(0, 20, 30) })\ncam.Parent = World\nlocal view = World.Spawn({ Box = {}, UIViewport = { CurrentCamera = cam } })\nview.Parent = World.Viewport.Screen",
+    "code_sample": "-- Client script: show the world from a second camera.\nlocal cam = World.Spawn({ CameraLens = {}, Position = Vector3.new(0, 20, 30) })\ncam.Parent = World\nlocal view = World.Spawn({ UIRect = {}, UIViewport = { Camera = cam } })\nview.Parent = World.Viewport.Screen",
     "documentation_sources": {
       "code_sample": "website",
       "documentation": "website"
@@ -42220,20 +42420,29 @@
   },
   "@luduvo/server/globaltype/UIViewport.Camera": {
     "documentation": "Camera is the camera whose image fills the element. The camera's `CameraTarget` sets the image size, 512 by 512 without one, and whether the sky or a transparent background is behind the world. nil draws nothing.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Camera",
+    "default": "`nil`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIViewport.Color": {
     "documentation": "Color multiplies the view's RGB channels; white keeps its colors unchanged.",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Color",
+    "default": "`Color.new(1, 1, 1, 1)`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIViewport.Opacity": {
     "documentation": "Opacity multiplies the view's opacity from 0 (invisible) to 1 (opaque).",
+    "learn_more_link": "https://docs.luduvo.com/reference/UIViewport/#Opacity",
+    "default": "`1`",
     "documentation_sources": {
-      "documentation": "studio"
+      "default": "website",
+      "documentation": "website"
     }
   },
   "@luduvo/server/globaltype/UIViewportComponent.Added": {
